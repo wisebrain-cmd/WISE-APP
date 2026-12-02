@@ -609,3 +609,34 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Recheck pull request and branch metadata using a direct endpoint or local worktree.
 - Run the project validation commands when the worktree is available.
 - Inspect the current branch graph before any merge or cleanup action.
+
+
+## 2026-12-02 Monitoring Run 11
+
+### Findings
+- Direct pull-request verification confirms PR #11, “Add live WSE Adventures chat system”, is still open, unmerged, and reported as not mergeable. It targets `main`, has head `c17ab702b452cb5166ba1ffe07ee32036f8ecdf3`, 55 commits, and 37 changed files.
+- The PR description still says local validation remains outstanding with `npm run check`, `npm test`, and `npm run smoke`.
+- The branch still contains the expanded settings, map, agent, and chat functionality. Its smoke script covers authentication, settings, maps, agents, sessions, password changes, and deletion, but the accessible file content does not show focused chat-route coverage for two-account messaging, AI response persistence, chat CSRF rejection, invalid chat input, or unauthorized chat access.
+- Current `main` still exposes only `start`, `check`, and `smoke` scripts. The feature branch defines the additional agent test script, so validation commands must run from the feature branch rather than `main`.
+- No new secret value was found in the inspected metadata or configuration examples. No safe application-source fix was verified from static review alone.
+
+### Changes made
+- Appended this monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source, merge, rebase, or destructive change was made.
+
+### Tests and checks
+- Rechecked repository branches and confirmed the active feature branches remain present.
+- Directly fetched PR #11 metadata, confirming its current open, unmerged, non-mergeable state.
+- Fetched PR-head `package.json`, `smoke-test.js`, and `server.js` for static review.
+- No local Node, browser, Docker, or VS Code runtime test was executed. No runtime pass is claimed.
+
+### Unresolved issues
+- PR #11 needs controlled rebasing or conflict resolution against current `main`.
+- Local runtime validation remains outstanding.
+- Chat-specific smoke coverage remains incomplete.
+- The branch stack still requires an explicit integration order before merging dependent work into `main`.
+
+### Recommended next steps
+- Run `npm run check`, `npm test`, and `npm run smoke` from the feature branch in the connected worktree.
+- Add focused chat checks for authentication, two-account messaging, AI persistence across refresh and polling, CSRF rejection, invalid inputs, and unauthorized access.
+- Recheck mergeability and CI after validation and branch cleanup.
