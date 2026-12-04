@@ -69,6 +69,31 @@ const postgresSchema = [
     owner_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS gallery_photos (
+    id TEXT PRIMARY KEY,
+    location_id TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    thumbnail_url TEXT NOT NULL,
+    storage_key TEXT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    photographer TEXT NOT NULL DEFAULT '',
+    source_name TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    license TEXT NOT NULL,
+    license_url TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    image_hash TEXT NOT NULL,
+    review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending', 'verified', 'broken')),
+    is_featured INTEGER NOT NULL DEFAULT 0,
+    display_order INTEGER NOT NULL DEFAULT 0,
+    image_width INTEGER NOT NULL,
+    image_height INTEGER NOT NULL,
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (image_hash)
+  )`,
+  `CREATE INDEX IF NOT EXISTS gallery_photos_location_order ON gallery_photos(location_id, review_status, display_order, uploaded_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS gallery_photos_one_featured ON gallery_photos(location_id) WHERE is_featured = 1`,
   `CREATE TABLE IF NOT EXISTS map_locations (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -252,6 +277,18 @@ function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, admin
     )`);
     const placePhotoColumns = sqlite.exec("PRAGMA table_info(place_photos)")[0]?.values.map(row => row[1]) || [];
     if (!placePhotoColumns.includes("owner_user_id")) sqlite.run("ALTER TABLE place_photos ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS gallery_photos (
+      id TEXT PRIMARY KEY, location_id TEXT NOT NULL, image_url TEXT NOT NULL, thumbnail_url TEXT NOT NULL,
+      storage_key TEXT, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', photographer TEXT NOT NULL DEFAULT '',
+      source_name TEXT NOT NULL, source_url TEXT NOT NULL, license TEXT NOT NULL, license_url TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT '', image_hash TEXT NOT NULL,
+      review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending', 'verified', 'broken')),
+      is_featured INTEGER NOT NULL DEFAULT 0, display_order INTEGER NOT NULL DEFAULT 0,
+      image_width INTEGER NOT NULL, image_height INTEGER NOT NULL, uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (image_hash)
+    )`);
+    sqlite.run("CREATE INDEX IF NOT EXISTS gallery_photos_location_order ON gallery_photos(location_id, review_status, display_order, uploaded_at)");
+    sqlite.run("CREATE UNIQUE INDEX IF NOT EXISTS gallery_photos_one_featured ON gallery_photos(location_id) WHERE is_featured = 1");
     sqlite.run(`CREATE TABLE IF NOT EXISTS map_locations (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL,
       category TEXT NOT NULL, address TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',

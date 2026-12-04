@@ -142,17 +142,7 @@ async function loadPhoto() {
     }
     photoForm.hidden = !signedIn;
     photoRemoveButton.hidden = true;
-    const query = new URLSearchParams({ name: place.name, countryCode: place.countryCode || "" });
-    const searchResponse = await fetch(`/api/locations/${encodeURIComponent(place.id)}/photo-search?${query}`);
-    const searchResult = await searchResponse.json();
-    if (!searchResponse.ok) throw new Error(searchResult.error || "Place photo search is temporarily unavailable.");
-    const photo = searchResult.photo;
-    if (!photo) {
-      photoStatus.textContent = "No matching photo was found. You can add one while signed in.";
-      return;
-    }
-    setPhoto(photo.url, `${place.name} · ${photo.title}`, photo.artist ? `Photo by ${photo.artist}.` : "", photo.sourceUrl, photo.license, photo.licenseUrl);
-    photoStatus.textContent = "Photo from Wikimedia Commons";
+    photoStatus.textContent = "No shared photo is available. Verified, licensed gallery photos appear below when available.";
   } catch (error) {
     photoStatus.textContent = error.message || "Place photo is temporarily unavailable.";
   }
@@ -423,7 +413,7 @@ async function initialize() {
     content.hidden = false;
     statusMessage.hidden = true;
     await loadSession();
-    await Promise.all([loadPhoto(), loadWeather(), loadReviews()]);
+    await Promise.all([loadPhoto(), loadWeather(), loadReviews(), window.WseDestinationGallery.load(place.id)]);
   } catch (error) {
     statusMessage.classList.add("error");
     statusMessage.textContent = error.message || "Place details could not be loaded.";

@@ -32,6 +32,18 @@ services:
         sync: false
       - key: GITHUB_REPOSITORY
         value: wisebrain-cmd/WISE-APP
+      - key: GALLERY_S3_BUCKET
+        sync: false
+      - key: GALLERY_S3_REGION
+        sync: false
+      - key: GALLERY_S3_ENDPOINT
+        sync: false
+      - key: GALLERY_S3_PUBLIC_URL
+        sync: false
+      - key: GALLERY_S3_ACCESS_KEY_ID
+        sync: false
+      - key: GALLERY_S3_SECRET_ACCESS_KEY
+        sync: false
 
   - type: worker
     name: wise-app-agent-worker

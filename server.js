@@ -6,6 +6,7 @@ const PgSessionStore = require("connect-pg-simple")(session);
 const bcrypt = require("bcryptjs");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
+const multer = require("multer");
 const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
@@ -22,8 +23,14 @@ const { getConnectionStatus, listRepositoryFiles } = require("./github-integrati
 const { buildOverpassQuery, normalizeOverpassElements, parseMapBounds, parseViewportBounds } = require("./map-location-service");
 const { parseRouteCoordinate, parseRouteProfiles, normalizeOsrmResponse } = require("./map-routing-service");
 const { defaults: defaultAppSettings, choices: appSettingChoices } = require("./settings-schema");
+const { createGalleryStorage, MAX_UPLOAD_BYTES } = require("./gallery-storage");
 
 const app = express();
+const galleryStorage = createGalleryStorage();
+const galleryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 12, fieldSize: 2000 }
+});
 const appVersion = require("./package.json").version;
 const isProduction = process.env.NODE_ENV === "production";
 const mapTileUrl = process.env.MAP_TILE_URL || "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
@@ -53,7 +60,7 @@ fs.mkdirSync(dataDir, { recursive: true });
 const agentRunFilePath = path.join(dataDir, "agent-runs.json");
 const configuredAdminUserIds = new Set((process.env.ADMIN_USER_IDS || "")
   .split(",").map(value => Number(value.trim())).filter(id => Number.isSafeInteger(id) && id > 0));
-const dbStore = createDatabase({ dataDir, adminUserIds: configuredAdminUserIds, production: isProduction });
+const dbStore = createDatabase({ dataDir, adminUserIds: [...configuredAdminUserIds], production: isProduction });
 const { pool: dbPool, ready: dbReady, get: dbGet, all: dbAll, run: dbRun } = dbStore;
 const agentRunStore = dbPool ? createPostgresAgentRunStore(dbPool) : null;
 const emailSender = createEmailSender();
@@ -89,7 +96,7 @@ app.disable("x-powered-by");
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
-      "img-src": ["'self'", "data:", mapTileOrigin, "https://server.arcgisonline.com", "https://images.unsplash.com", "https://upload.wikimedia.org", "https://thumb.wikimedia.org"],
+      "img-src": ["'self'", "data:", mapTileOrigin, "https://server.arcgisonline.com", "https://upload.wikimedia.org", "https://thumb.wikimedia.org", ...(galleryStorage.publicOrigin ? [galleryStorage.publicOrigin] : [])],
       "connect-src": ["'self'", mapTileOrigin, "https://server.arcgisonline.com"],
       "worker-src": ["'self'", "blob:"]
     }
@@ -584,6 +591,10 @@ const publicFiles = {
   "/discovery.js": "discovery.js",
   "/discovery.css": "discovery.css",
   "/gallery.js": "gallery.js",
+  "/gallery-preview.js": "gallery-preview.js",
+  "/destination-gallery.js": "destination-gallery.js",
+  "/gallery-admin.js": "gallery-admin.js",
+  "/gallery.css": "gallery.css",
   "/saved.js": "saved.js",
   "/settings.css": "settings.css",
   "/settings.js": "settings.js",
@@ -595,6 +606,9 @@ const publicFiles = {
   "/notifications-center.js": "notifications-center.js",
   "/notifications-widget.js": "notifications-widget.js",
   "/map-ui.js": "map-ui.js",
+  "/map-app.js": "map-app.js",
+  "/map-admin.js": "map-admin.js",
+  "/map.css": "map.css",
   "/places.css": "places.css",
   "/places.js": "places.js",
   "/location.css": "location.css",
@@ -635,6 +649,7 @@ app.get("/notifications", requirePageLogin, (req, res) => res.sendFile("notifica
 app.get("/admin", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("admin.html", { root: __dirname }));
 app.get("/admin/agents", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("agent-control.html", { root: __dirname }));
 app.get("/admin/map-locations", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("map-admin.html", { root: __dirname }));
+app.get("/admin/galleries", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("gallery-admin.html", { root: __dirname }));
 app.get("/settings", (req, res) => {
   if (!req.session.userId) return res.redirect("/login.html?next=%2Fsettings");
   res.sendFile("settings.html", { root: __dirname });
@@ -678,6 +693,7 @@ const mapSearchCache = new Map();
 const geocoderCache = new Map();
 const weatherCache = new Map();
 const photoSearchCache = new Map();
+const gallerySuggestionCache = new Map();
 const locationIdPattern = /^(?:geonames-\d+|osm-(?:node|way|relation)-\d+|wse-[0-9a-f-]{36})$/;
 const overpassUrl = process.env.OVERPASS_API_URL || "https://overpass-api.de/api/interpreter";
 const mapCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, "locations.json"), "utf8"));
@@ -715,6 +731,128 @@ function mapLocationFromRow(row, includeImage = false) {
     active: row.isActive === undefined ? true : Boolean(row.isActive),
     source: "WSE Adventures"
   };
+}
+
+function galleryPhotoFromRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description || "",
+    photographer: row.photographer || "",
+    sourceName: row.sourceName,
+    sourceUrl: row.sourceUrl,
+    license: row.license,
+    licenseUrl: row.licenseUrl || "",
+    category: row.category || "",
+    imageUrl: row.imageUrl,
+    thumbnailUrl: row.thumbnailUrl,
+    width: Number(row.imageWidth),
+    height: Number(row.imageHeight),
+    featured: Boolean(row.isFeatured),
+    order: Number(row.displayOrder),
+    status: row.reviewStatus,
+    uploadedAt: row.uploadedAt
+  };
+}
+
+async function getGalleryDestination(locationId) {
+  const catalogPlace = mapCatalog.find(place => place.id === locationId);
+  if (catalogPlace) return catalogPlace;
+  if (locationId.startsWith("wse-")) {
+    const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
+      region, is_active AS isActive FROM map_locations WHERE id = ?`, [locationId]);
+    return row && row.isActive ? mapLocationFromRow(row) : null;
+  }
+  const cached = osmPlaceCache.get(locationId);
+  return cached && cached.expiresAt > Date.now() ? cached.place : null;
+}
+
+function stripCommonsMarkup(value, maximum = 500) {
+  return String(value || "").replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ").trim().slice(0, maximum);
+}
+
+function safeHttpsUrl(value, allowedHosts) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password
+      && (!allowedHosts || allowedHosts.includes(url.hostname)) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function distanceMeters(latitudeA, longitudeA, latitudeB, longitudeB) {
+  const radians = value => value * Math.PI / 180;
+  const latitudeDelta = radians(latitudeB - latitudeA);
+  const longitudeDelta = radians(longitudeB - longitudeA);
+  const term = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(radians(latitudeA)) * Math.cos(radians(latitudeB)) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(term), Math.sqrt(1 - term));
+}
+
+async function fetchCommonsCandidates(place) {
+  const cached = gallerySuggestionCache.get(place.id);
+  if (cached && cached.expiresAt > Date.now()) return cached.photos;
+  const params = new URLSearchParams({
+    action: "query",
+    format: "json",
+    generator: "geosearch",
+    ggscoord: `${place.latitude}|${place.longitude}`,
+    ggsradius: "10000",
+    ggsnamespace: "6",
+    ggslimit: "50",
+    prop: "imageinfo",
+    iiprop: "url|extmetadata|size|sha1",
+    iiurlwidth: "1600"
+  });
+  const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, {
+    headers: { "User-Agent": "WSE-Adventures/1.0 (licensed destination photography)" },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error(`Wikimedia Commons returned HTTP ${response.status}.`);
+  const payload = await response.json();
+  const photos = Object.values(payload.query?.pages || {}).flatMap(page => {
+    const info = page.imageinfo?.[0];
+    const metadata = info?.extmetadata || {};
+    const latitude = Number(metadata.GPSLatitude?.value);
+    const longitude = Number(metadata.GPSLongitude?.value);
+    const imageUrl = safeHttpsUrl(info?.url, ["upload.wikimedia.org"]);
+    const thumbnailUrl = safeHttpsUrl(info?.thumburl, ["thumb.wikimedia.org", "upload.wikimedia.org"]);
+    const sourceUrl = safeHttpsUrl(info?.descriptionurl, ["commons.wikimedia.org"]);
+    const licenseUrl = safeHttpsUrl(metadata.LicenseUrl?.value);
+    const license = stripCommonsMarkup(metadata.LicenseShortName?.value, 100);
+    const width = Number(info?.width);
+    const height = Number(info?.height);
+    const distance = distanceMeters(place.latitude, place.longitude, latitude, longitude);
+    if (!Number.isSafeInteger(Number(page.pageid)) || !imageUrl || !thumbnailUrl || !sourceUrl
+      || !Number.isFinite(latitude) || !Number.isFinite(longitude) || distance > 10000
+      || !license || !licenseUrl || width < 640 || height < 360 || !info.sha1) return [];
+    return [{
+      pageId: Number(page.pageid),
+      title: stripCommonsMarkup(page.title.replace(/^File:/, ""), 240),
+      description: stripCommonsMarkup(metadata.ImageDescription?.value, 500),
+      photographer: stripCommonsMarkup(metadata.Artist?.value, 240),
+      sourceName: "Wikimedia Commons",
+      sourceUrl,
+      license,
+      licenseUrl,
+      imageUrl,
+      thumbnailUrl,
+      width,
+      height,
+      latitude,
+      longitude,
+      distanceMeters: Math.round(distance),
+      imageHash: info.sha1
+    }];
+  });
+  const unique = [...new Map(photos.map(photo => [photo.imageHash, photo])).values()];
+  gallerySuggestionCache.set(place.id, { photos: unique, expiresAt: Date.now() + 30 * 60 * 1000 });
+  if (gallerySuggestionCache.size > 200) gallerySuggestionCache.delete(gallerySuggestionCache.keys().next().value);
+  return unique;
 }
 
 function cleanPlaceText(value, maximum = 1000) {
@@ -881,6 +1019,13 @@ const photoSearchLimiter = createRateLimiter("photo-search", {
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many photo searches. Please wait before trying again." }
+});
+const galleryAdminLimiter = createRateLimiter("gallery-admin", {
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Gallery administration is being requested too often." }
 });
 
 app.get("/api/locations/nearby", mapDataLimiter, async (req, res) => {
@@ -1132,11 +1277,11 @@ app.post("/api/map/routes", mapRouteLimiter, async (req, res) => {
 app.get("/api/admin/map-locations", requireLogin, requireAdmin, adminMapLimiter, async (req, res) => {
   try {
     const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
-      image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
       amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
       FROM map_locations ORDER BY is_active DESC, featured DESC, name LIMIT 1000`);
     res.set("Cache-Control", "no-store");
-    res.json({ locations: rows.map(row => mapLocationFromRow(row, true)), categories: [...mapCategories] });
+    res.json({ locations: rows.map(row => mapLocationFromRow(row)), categories: [...mapCategories] });
   } catch (error) {
     console.error("Admin map locations load error:", error.message);
     res.status(500).json({ error: "Could not load managed map locations." });
@@ -1201,6 +1346,411 @@ app.delete("/api/admin/map-locations/:locationId", requireLogin, requireAdmin, r
   } catch (error) {
     console.error("Admin map location removal error:", error.message);
     res.status(500).json({ error: "Could not remove this destination." });
+  }
+});
+
+app.get("/api/locations/:locationId/gallery", mapDataLimiter, async (req, res) => {
+  const { locationId } = req.params;
+  if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid location identifier." });
+  try {
+    const rows = await dbAll(`SELECT id, title, description, photographer, source_name AS sourceName,
+      source_url AS sourceUrl, license, license_url AS licenseUrl, category, image_url AS imageUrl,
+      thumbnail_url AS thumbnailUrl, image_width AS imageWidth, image_height AS imageHeight,
+      is_featured AS isFeatured, display_order AS displayOrder, review_status AS reviewStatus,
+      uploaded_at AS uploadedAt FROM gallery_photos
+      WHERE location_id = ? AND review_status = 'verified'
+      ORDER BY is_featured DESC, display_order ASC, uploaded_at ASC`, [locationId]);
+    const [counts] = await dbAll(`SELECT
+      SUM(CASE WHEN review_status = 'verified' THEN 1 ELSE 0 END) AS verified,
+      SUM(CASE WHEN review_status = 'pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN review_status = 'broken' THEN 1 ELSE 0 END) AS broken,
+      COUNT(*) - COUNT(DISTINCT image_hash) AS duplicates
+      FROM gallery_photos WHERE location_id = ?`, [locationId]);
+    const verified = Number(counts?.verified || 0);
+    const status = verified === 20 && !Number(counts?.pending) && !Number(counts?.broken)
+      ? "complete" : verified > 20 ? "over target" : "incomplete";
+    res.set("Cache-Control", "public, max-age=60");
+    res.json({
+      photos: rows.map(galleryPhotoFromRow),
+      summary: {
+        target: 20,
+        verified,
+        missing: Math.max(0, 20 - verified),
+        pending: Number(counts?.pending || 0),
+        broken: Number(counts?.broken || 0),
+        duplicates: Number(counts?.duplicates || 0),
+        status
+      }
+    });
+  } catch (error) {
+    console.error("Destination gallery load error:", error.message);
+    res.status(500).json({ error: "Could not load destination photos." });
+  }
+});
+
+app.get("/api/admin/galleries", requireLogin, requireAdmin, galleryAdminLimiter, async (req, res) => {
+  try {
+    const search = cleanPlaceText(req.query.q, 120).toLocaleLowerCase();
+    const requestedLimit = Number(req.query.limit);
+    const requestedOffset = Number(req.query.offset);
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(100, requestedLimit) : 30;
+    const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
+    const managedRows = await dbAll(`SELECT id, name, latitude, longitude, category, address, region
+      FROM map_locations WHERE is_active = 1 ORDER BY name`);
+    const destinations = [
+      ...mapCatalog.map(place => ({
+        id: place.id, name: place.name, country: place.countryCode || "",
+        latitude: Number(place.latitude), longitude: Number(place.longitude), source: "GeoNames"
+      })),
+      ...managedRows.map(place => ({
+        id: place.id, name: place.name, country: place.address || place.region || "",
+        latitude: Number(place.latitude), longitude: Number(place.longitude), source: "WSE Adventures"
+      }))
+    ].filter(place => !search
+      || `${place.name} ${place.country} ${place.countryCode}`.toLocaleLowerCase().includes(search))
+      .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+    const page = destinations.slice(offset, offset + limit);
+    const ids = page.map(place => place.id);
+    const stats = ids.length ? await dbAll(`SELECT location_id AS locationId, COUNT(*) AS total,
+      SUM(CASE WHEN review_status = 'verified' THEN 1 ELSE 0 END) AS verified,
+      SUM(CASE WHEN review_status = 'pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN review_status = 'broken' THEN 1 ELSE 0 END) AS broken,
+      COUNT(*) - COUNT(DISTINCT image_hash) AS duplicates
+      FROM gallery_photos WHERE location_id IN (${ids.map(() => "?").join(",")})
+      GROUP BY location_id`, ids) : [];
+    const statsById = new Map(stats.map(item => [item.locationId, item]));
+    res.set("Cache-Control", "no-store");
+    res.json({
+      destinations: page.map(place => {
+        const stats = statsById.get(place.id) || {};
+        const verified = Number(stats.verified || 0);
+        return {
+          ...place,
+          verified,
+          missing: Math.max(0, 20 - verified),
+          broken: Number(stats.broken || 0),
+          pending: Number(stats.pending || 0),
+          duplicates: Number(stats.duplicates || 0),
+          status: verified === 20 && !Number(stats.pending) && !Number(stats.broken)
+            ? "complete" : verified > 20 ? "over target" : "incomplete"
+        };
+      }),
+      total: destinations.length,
+      offset,
+      limit,
+      storageAvailable: galleryStorage.available,
+      sourceCoverage: "3,000 bundled GeoNames cities and active WSE-managed locations. OpenStreetMap attractions are session-discovered and are not an enumerable destination inventory."
+    });
+  } catch (error) {
+    console.error("Admin gallery inventory error:", error.message);
+    res.status(500).json({ error: "Could not load destination gallery status." });
+  }
+});
+
+app.get("/api/admin/galleries/:locationId", requireLogin, requireAdmin, galleryAdminLimiter, async (req, res) => {
+  if (!locationIdPattern.test(req.params.locationId)) return res.status(400).json({ error: "Invalid location identifier." });
+  try {
+    const destination = await getGalleryDestination(req.params.locationId);
+    if (!destination) return res.status(404).json({ error: "Destination is not available for gallery management." });
+    const rows = await dbAll(`SELECT id, title, description, photographer, source_name AS sourceName,
+      source_url AS sourceUrl, license, license_url AS licenseUrl, category, image_url AS imageUrl,
+      thumbnail_url AS thumbnailUrl, image_width AS imageWidth, image_height AS imageHeight,
+      is_featured AS isFeatured, display_order AS displayOrder, review_status AS reviewStatus,
+      uploaded_at AS uploadedAt, storage_key AS storageKey FROM gallery_photos
+      WHERE location_id = ? ORDER BY is_featured DESC, display_order ASC, uploaded_at ASC`, [req.params.locationId]);
+    res.set("Cache-Control", "no-store");
+    res.json({
+      destination: {
+        id: destination.id, name: destination.name, latitude: Number(destination.latitude),
+        longitude: Number(destination.longitude), country: destination.country || destination.region || ""
+      },
+      photos: rows.map(galleryPhotoFromRow),
+      storageAvailable: galleryStorage.available
+    });
+  } catch (error) {
+    console.error("Admin gallery load error:", error.message);
+    res.status(500).json({ error: "Could not load this destination gallery." });
+  }
+});
+
+app.get("/api/admin/galleries/:locationId/suggestions", requireLogin, requireAdmin, galleryAdminLimiter, async (req, res) => {
+  if (!locationIdPattern.test(req.params.locationId)) return res.status(400).json({ error: "Invalid location identifier." });
+  try {
+    const destination = await getGalleryDestination(req.params.locationId);
+    if (!destination) return res.status(404).json({ error: "Destination is not available for gallery management." });
+    const candidates = await fetchCommonsCandidates(destination);
+    const saved = await dbAll("SELECT image_hash AS imageHash FROM gallery_photos WHERE location_id = ?", [destination.id]);
+    const hashes = new Set(saved.map(photo => photo.imageHash));
+    res.set("Cache-Control", "private, max-age=300");
+    res.json({ candidates: candidates.map(photo => ({ ...photo, alreadyAdded: hashes.has(photo.imageHash) })) });
+  } catch (error) {
+    const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
+    console.error("Commons gallery suggestions error:", error.message);
+    res.status(timedOut ? 504 : 503).json({
+      error: timedOut ? "Wikimedia Commons search timed out. Try again shortly." : "Wikimedia Commons suggestions are temporarily unavailable."
+    });
+  }
+});
+
+function receiveGalleryUpload(req, res, next) {
+  galleryUpload.single("image")(req, res, error => {
+    if (!error) return next();
+    const message = error.code === "LIMIT_FILE_SIZE"
+      ? "Choose an image under 8 MB."
+      : error.code === "LIMIT_UNEXPECTED_FILE"
+        ? "Upload one image at a time."
+        : "Could not read the uploaded image.";
+    res.status(400).json({ error: message });
+  });
+}
+
+app.post("/api/admin/galleries/:locationId/photos", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, receiveGalleryUpload, async (req, res) => {
+  if (!locationIdPattern.test(req.params.locationId)) return res.status(400).json({ error: "Invalid location identifier." });
+  if (!galleryStorage.available) return res.status(503).json({ error: "Gallery storage is not configured. Set the server-side S3-compatible storage settings." });
+  const destination = await getGalleryDestination(req.params.locationId).catch(error => {
+    console.error("Gallery destination lookup error:", error.message);
+    return null;
+  });
+  if (!destination) return res.status(404).json({ error: "Destination is not available for gallery management." });
+  if (!req.file) return res.status(400).json({ error: "Choose an image to upload." });
+
+  const title = cleanPlaceText(req.body.title, 240);
+  const description = cleanPlaceText(req.body.description, 1000);
+  const photographer = cleanPlaceText(req.body.photographer, 240);
+  const sourceName = cleanPlaceText(req.body.sourceName, 160);
+  const sourceUrl = safeHttpsUrl(req.body.sourceUrl);
+  const license = cleanPlaceText(req.body.license, 100);
+  const licenseUrl = safeHttpsUrl(req.body.licenseUrl);
+  const category = cleanPlaceText(req.body.category, 60);
+  if (!title || !sourceName || !sourceUrl || !license || !licenseUrl) {
+    return res.status(400).json({ error: "Provide a title, photographer/source, HTTPS source URL, license, and HTTPS license URL." });
+  }
+  if (category && !["attractions", "landscapes", "architecture", "activities", "accommodation", "food-culture", "surroundings", "visitor-experiences"].includes(category)) {
+    return res.status(400).json({ error: "Choose a supported photo category." });
+  }
+
+  const photoId = crypto.randomUUID();
+  const keyPrefix = `gallery/${destination.id}/${photoId}`;
+  let masterKey;
+  let thumbnailKey;
+  try {
+    const prepared = await galleryStorage.prepare(req.file.buffer, req.file.mimetype);
+    masterKey = `${keyPrefix}.webp`;
+    thumbnailKey = `${keyPrefix}-thumb.webp`;
+    const uploads = await Promise.allSettled([
+      galleryStorage.upload(masterKey, prepared.master),
+      galleryStorage.upload(thumbnailKey, prepared.thumbnail)
+    ]);
+    const uploadFailure = uploads.find(result => result.status === "rejected");
+    if (uploadFailure) throw uploadFailure.reason;
+    const imageUrl = uploads[0].value;
+    const thumbnailUrl = uploads[1].value;
+    const order = await dbGet("SELECT COALESCE(MAX(display_order), -1) + 1 AS nextOrder FROM gallery_photos WHERE location_id = ?", [destination.id]);
+    await dbRun(`INSERT INTO gallery_photos (id, location_id, image_url, thumbnail_url, storage_key,
+      title, description, photographer, source_name, source_url, license, license_url, category,
+      image_hash, review_status, display_order, image_width, image_height)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, [
+      photoId, destination.id, imageUrl, thumbnailUrl, masterKey, title, description, photographer, sourceName,
+      sourceUrl, license, licenseUrl, category, prepared.hash, Number(order?.nextOrder || 0), prepared.width, prepared.height
+    ]);
+    res.status(201).json({ saved: true, photo: { id: photoId, status: "pending" } });
+  } catch (error) {
+    for (const key of [masterKey, thumbnailKey].filter(Boolean)) {
+      await galleryStorage.delete(key).catch(deleteError => console.error("Gallery object cleanup error:", deleteError.message));
+    }
+    console.error("Admin gallery upload error:", error.message);
+    if (error.code === "23505" || /UNIQUE constraint failed/i.test(error.message)) {
+      return res.status(409).json({ error: "This image is already assigned to a destination gallery." });
+    }
+    const status = /image|photo|40 megapixels|8 MB|supported/i.test(error.message) ? 400 : 500;
+    res.status(status).json({ error: status === 400 ? error.message : "Could not store this gallery photo." });
+  }
+});
+
+app.put("/api/admin/galleries/:locationId/photos/:photoId/image", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, receiveGalleryUpload, async (req, res) => {
+  const { locationId, photoId } = req.params;
+  if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid destination identifier." });
+  if (!galleryStorage.available) return res.status(503).json({ error: "Gallery storage is not configured. Set the server-side S3-compatible storage settings." });
+  if (!req.file) return res.status(400).json({ error: "Choose an image to replace the current photo." });
+  let newKeys = [];
+  try {
+    const existing = await dbGet(`SELECT storage_key AS storageKey FROM gallery_photos
+      WHERE id = ? AND location_id = ?`, [photoId, locationId]);
+    if (!existing) return res.status(404).json({ error: "Gallery photo not found." });
+    const prepared = await galleryStorage.prepare(req.file.buffer, req.file.mimetype);
+    const duplicate = await dbGet("SELECT id FROM gallery_photos WHERE image_hash = ? AND id <> ?", [prepared.hash, photoId]);
+    if (duplicate) return res.status(409).json({ error: "This image is already assigned to another destination gallery." });
+    const prefix = `gallery/${locationId}/${photoId}-${crypto.randomUUID()}`;
+    newKeys = [`${prefix}.webp`, `${prefix}-thumb.webp`];
+    const uploads = await Promise.allSettled([
+      galleryStorage.upload(newKeys[0], prepared.master),
+      galleryStorage.upload(newKeys[1], prepared.thumbnail)
+    ]);
+    const failed = uploads.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+    await dbRun(`UPDATE gallery_photos SET image_url = ?, thumbnail_url = ?, storage_key = ?,
+      image_hash = ?, image_width = ?, image_height = ?, review_status = 'pending', is_featured = 0
+      WHERE id = ? AND location_id = ?`, [
+      uploads[0].value, uploads[1].value, newKeys[0], prepared.hash, prepared.width, prepared.height, photoId, locationId
+    ]);
+    if (existing.storageKey) await Promise.all([
+      galleryStorage.delete(existing.storageKey),
+      galleryStorage.delete(existing.storageKey.replace(/\.webp$/, "-thumb.webp"))
+    ]).catch(error => console.error("Replaced gallery object cleanup error:", error.message));
+    res.json({ replaced: true, status: "pending" });
+  } catch (error) {
+    await Promise.all(newKeys.map(key => galleryStorage.delete(key)
+      .catch(deleteError => console.error("Gallery replacement cleanup error:", deleteError.message))));
+    if (error.code === "23505" || /UNIQUE constraint failed/i.test(error.message)) {
+      return res.status(409).json({ error: "This image is already assigned to another destination gallery." });
+    }
+    console.error("Gallery photo replacement error:", error.message);
+    const status = /image|photo|40 megapixels|8 MB|supported/i.test(error.message) ? 400 : 500;
+    res.status(status).json({ error: status === 400 ? error.message : "Could not replace this gallery image." });
+  }
+});
+
+app.post("/api/admin/galleries/:locationId/suggestions/:pageId", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, async (req, res) => {
+  const { locationId, pageId } = req.params;
+  if (!locationIdPattern.test(locationId) || !/^\d{1,12}$/.test(pageId)) return res.status(400).json({ error: "Invalid destination or Commons photo identifier." });
+  try {
+    const destination = await getGalleryDestination(locationId);
+    if (!destination) return res.status(404).json({ error: "Destination is not available for gallery management." });
+    const candidates = await fetchCommonsCandidates(destination);
+    const photo = candidates.find(candidate => candidate.pageId === Number(pageId));
+    if (!photo) return res.status(404).json({ error: "That geotagged Commons photo is no longer available for this destination." });
+    const order = await dbGet("SELECT COALESCE(MAX(display_order), -1) + 1 AS nextOrder FROM gallery_photos WHERE location_id = ?", [locationId]);
+    const id = crypto.randomUUID();
+    await dbRun(`INSERT INTO gallery_photos (id, location_id, image_url, thumbnail_url, title, description,
+      photographer, source_name, source_url, license, license_url, image_hash, review_status,
+      display_order, image_width, image_height)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, [
+      id, locationId, photo.imageUrl, photo.thumbnailUrl, photo.title, photo.description,
+      photo.photographer, photo.sourceName, photo.sourceUrl, photo.license, photo.licenseUrl,
+      photo.imageHash, Number(order?.nextOrder || 0), photo.width, photo.height
+    ]);
+    res.status(201).json({ saved: true, photo: { id, status: "pending" } });
+  } catch (error) {
+    if (error.code === "23505" || /UNIQUE constraint failed/i.test(error.message)) {
+      return res.status(409).json({ error: "This image is already assigned to a destination gallery." });
+    }
+    console.error("Commons photo add error:", error.message);
+    res.status(error.name === "TimeoutError" ? 504 : 503).json({ error: "Could not add that Commons photo." });
+  }
+});
+
+app.put("/api/admin/galleries/:locationId/photos/:photoId", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, async (req, res) => {
+  const { locationId, photoId } = req.params;
+  if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid destination identifier." });
+  const title = cleanPlaceText(req.body?.title, 240);
+  const description = cleanPlaceText(req.body?.description, 1000);
+  const photographer = cleanPlaceText(req.body?.photographer, 240);
+  const sourceName = cleanPlaceText(req.body?.sourceName, 160);
+  const sourceUrl = safeHttpsUrl(req.body?.sourceUrl);
+  const license = cleanPlaceText(req.body?.license, 100);
+  const licenseUrl = safeHttpsUrl(req.body?.licenseUrl);
+  const category = cleanPlaceText(req.body?.category, 60);
+  const featured = typeof req.body?.featured === "boolean" ? req.body.featured : null;
+  if (!title || !sourceName || !sourceUrl || !license || !licenseUrl) {
+    return res.status(400).json({ error: "Provide a title, source, HTTPS source URL, license, and HTTPS license URL." });
+  }
+  if (category && !["attractions", "landscapes", "architecture", "activities", "accommodation", "food-culture", "surroundings", "visitor-experiences"].includes(category)) {
+    return res.status(400).json({ error: "Choose a supported photo category." });
+  }
+  try {
+    const photo = await dbGet("SELECT id, review_status AS reviewStatus FROM gallery_photos WHERE id = ? AND location_id = ?", [photoId, locationId]);
+    if (!photo) return res.status(404).json({ error: "Gallery photo not found." });
+    if (featured === true && photo.reviewStatus !== "verified") return res.status(400).json({ error: "Only a verified photo can be featured." });
+    if (featured === true) await dbRun("UPDATE gallery_photos SET is_featured = 0 WHERE location_id = ?", [locationId]);
+    await dbRun(`UPDATE gallery_photos SET title = ?, description = ?, photographer = ?, source_name = ?,
+      source_url = ?, license = ?, license_url = ?, category = ?, is_featured = COALESCE(?, is_featured)
+      WHERE id = ? AND location_id = ?`, [
+      title, description, photographer, sourceName, sourceUrl, license, licenseUrl, category,
+      featured === null ? null : Number(featured), photoId, locationId
+    ]);
+    res.json({ saved: true });
+  } catch (error) {
+    console.error("Gallery metadata update error:", error.message);
+    res.status(500).json({ error: "Could not update gallery photo details." });
+  }
+});
+
+app.post("/api/admin/galleries/:locationId/photos/:photoId/verify", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, async (req, res) => {
+  const { locationId, photoId } = req.params;
+  if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid destination identifier." });
+  try {
+    const photo = await dbGet(`SELECT id, image_url AS imageUrl, review_status AS reviewStatus
+      FROM gallery_photos WHERE id = ? AND location_id = ?`, [photoId, locationId]);
+    if (!photo) return res.status(404).json({ error: "Gallery photo not found." });
+    const imageUrl = safeHttpsUrl(photo.imageUrl, ["upload.wikimedia.org", "thumb.wikimedia.org", ...(galleryStorage.publicOrigin ? [new URL(galleryStorage.publicOrigin).hostname] : [])]);
+    if (!imageUrl) return res.status(400).json({ error: "This photo has an unsupported image host." });
+    const response = await fetch(imageUrl, { method: "HEAD", signal: AbortSignal.timeout(10000) });
+    const finalUrl = safeHttpsUrl(response.url, ["upload.wikimedia.org", "thumb.wikimedia.org", ...(galleryStorage.publicOrigin ? [new URL(galleryStorage.publicOrigin).hostname] : [])]);
+    if (response.status === 404 || response.status === 410) {
+      await dbRun("UPDATE gallery_photos SET review_status = 'broken' WHERE id = ? AND location_id = ?", [photoId, locationId]);
+      return res.status(422).json({ error: "The image source no longer exists; it is marked broken." });
+    }
+    if (!response.ok || !finalUrl) return res.status(502).json({ error: "The image source could not be verified right now." });
+    if (!response.headers.get("content-type")?.toLocaleLowerCase().startsWith("image/")) {
+      await dbRun("UPDATE gallery_photos SET review_status = 'broken' WHERE id = ? AND location_id = ?", [photoId, locationId]);
+      return res.status(422).json({ error: "The source did not return an image; it is marked broken." });
+    }
+    await dbRun(`UPDATE gallery_photos SET review_status = 'verified',
+      is_featured = CASE WHEN EXISTS (
+        SELECT 1 FROM gallery_photos AS featured_photo
+        WHERE featured_photo.location_id = ? AND featured_photo.is_featured = 1 AND featured_photo.id <> ?
+      ) THEN is_featured ELSE 1 END WHERE id = ? AND location_id = ?`,
+    [locationId, photoId, photoId, locationId]);
+    res.json({ verified: true });
+  } catch (error) {
+    const timedOut = error.name === "TimeoutError" || error.name === "AbortError";
+    console.error("Gallery photo verification error:", error.message);
+    res.status(timedOut ? 504 : 502).json({ error: timedOut ? "Image verification timed out." : "Could not verify the image source." });
+  }
+});
+
+app.put("/api/admin/galleries/:locationId/reorder", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, async (req, res) => {
+  const { locationId } = req.params;
+  const photoIds = req.body?.photoIds;
+  if (!locationIdPattern.test(locationId) || !Array.isArray(photoIds) || photoIds.length > 200
+    || photoIds.some(id => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))
+    || new Set(photoIds).size !== photoIds.length) {
+    return res.status(400).json({ error: "Provide a unique ordered list of gallery photo IDs." });
+  }
+  try {
+    const existing = await dbAll("SELECT id FROM gallery_photos WHERE location_id = ?", [locationId]);
+    if (existing.length !== photoIds.length || existing.some(photo => !photoIds.includes(photo.id))) {
+      return res.status(400).json({ error: "The order must include every current photo exactly once." });
+    }
+    if (photoIds.length) {
+      const cases = photoIds.map(() => "WHEN ? THEN ?").join(" ");
+      const placeholders = photoIds.map(() => "?").join(",");
+      const values = photoIds.flatMap((id, index) => [id, index]);
+      await dbRun(`UPDATE gallery_photos SET display_order = CASE id ${cases} ELSE display_order END
+        WHERE location_id = ? AND id IN (${placeholders})`, [...values, locationId, ...photoIds]);
+    }
+    res.json({ saved: true });
+  } catch (error) {
+    console.error("Gallery ordering error:", error.message);
+    res.status(500).json({ error: "Could not save gallery photo order." });
+  }
+});
+
+app.delete("/api/admin/galleries/:locationId/photos/:photoId", requireLogin, requireAdmin, requireCsrf, galleryAdminLimiter, async (req, res) => {
+  const { locationId, photoId } = req.params;
+  if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid destination identifier." });
+  try {
+    const photo = await dbGet("SELECT storage_key AS storageKey FROM gallery_photos WHERE id = ? AND location_id = ?", [photoId, locationId]);
+    if (!photo) return res.status(404).json({ error: "Gallery photo not found." });
+    await dbRun("DELETE FROM gallery_photos WHERE id = ? AND location_id = ?", [photoId, locationId]);
+    if (photo.storageKey) await Promise.all([
+      galleryStorage.delete(photo.storageKey),
+      galleryStorage.delete(photo.storageKey.replace(/\.webp$/, "-thumb.webp"))
+    ]).catch(error => console.error("Gallery object cleanup failed after photo deletion:", error.message));
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error("Gallery photo deletion error:", error.message);
+    res.status(500).json({ error: "Could not delete gallery photo." });
   }
 });
 

@@ -23,24 +23,27 @@ function make(tag, className, text) {
   return node;
 }
 
-function destinationImageUrl(destination, width = 900) {
-  return `https://images.unsplash.com/${destination.image}?auto=format&fit=crop&w=${width}&q=82`;
-}
-
-function destinationCard(destination, compact = false) {
+function destinationCard(destination) {
   const card = make("article", "destination-card");
   const imageLink = make("a", "destination-image-link");
   imageLink.href = `/places/${encodeURIComponent(destination.id)}`;
   imageLink.setAttribute("aria-label", `View ${destination.name} destination details`);
   const image = document.createElement("img");
   image.className = "destination-image";
-  image.src = destinationImageUrl(destination, compact ? 480 : 780);
-  image.alt = destination.alt || `Scenery in ${destination.name}, ${destination.country}`;
+  image.alt = "";
+  image.hidden = true;
   image.loading = "lazy";
   image.decoding = "async";
-  image.addEventListener("error", () => image.remove(), { once: true });
+  const imageFallback = make("span", "destination-image-fallback", "No verified destination photo yet");
+  image.addEventListener("error", () => {
+    image.hidden = true;
+    imageFallback.hidden = false;
+    imageFallback.textContent = "Verified photo temporarily unavailable";
+  }, { once: true });
   const category = make("span", "destination-category", destination.category || "Destination");
-  imageLink.append(image, category);
+  const photoCount = make("span", "destination-gallery-badge", "Loading photos");
+  imageLink.append(image, imageFallback, category, photoCount);
+  window.WseGalleryPreview?.apply(destination, image, photoCount);
 
   const content = make("div", "destination-content");
   const titleRow = make("div", "destination-title-row");
@@ -77,7 +80,7 @@ function renderSavedPreview() {
   const saved = window.WseDiscovery?.getState().saved || [];
   const places = saved.map(entry => featuredDestinations.find(place => place.id === entry.id)).filter(Boolean).slice(0, 3);
   section.hidden = places.length === 0;
-  host.replaceChildren(...places.map(place => destinationCard(place, true)));
+  host.replaceChildren(...places.map(place => destinationCard(place)));
   window.WseDiscovery?.updateSaveButtons();
 }
 

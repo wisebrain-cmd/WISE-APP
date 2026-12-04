@@ -799,7 +799,7 @@ function closeLocationMap() {
 }
 
 window.openMapForPlace = openMapForPlace;
-document.getElementById("open-map-dialog").addEventListener("click", openLocationMap);
+document.getElementById("open-map-dialog")?.addEventListener("click", openLocationMap);
 document.getElementById("map-find-location").addEventListener("click", centerMapOnCurrentLocation);
 document.getElementById("map-fullscreen").addEventListener("click", toggleMapFullscreen);
 document.getElementById("map-view-2d").addEventListener("click", () => setMapView("2d"));

@@ -15,10 +15,6 @@ function make(tag, className, text) {
   return node;
 }
 
-function imageUrl(destination) {
-  return `https://images.unsplash.com/${destination.image}?auto=format&fit=crop&w=420&q=78`;
-}
-
 function findDestination(entry) {
   return window.WseDiscovery.destinationById(entry.id) || catalogById.get(entry.id) || null;
 }
@@ -30,20 +26,27 @@ function renderSaved() {
   for (const entry of filtered) {
     const destination = findDestination(entry);
     const card = make("article", "saved-card");
-    if (destination?.image) {
+    const photoFrame = make("div", "saved-card-image-frame");
+    if (destination) {
       const image = document.createElement("img");
       image.className = "saved-card-image";
-      image.src = imageUrl(destination);
-      image.alt = destination.alt || `Scenery in ${destination.name}`;
+      image.alt = "";
+      image.hidden = true;
       image.loading = "lazy";
       image.decoding = "async";
-      image.addEventListener("error", () => { image.removeAttribute("src"); image.alt = "Photo unavailable"; }, { once: true });
-      card.append(image);
+      const placeholder = make("span", "saved-photo-placeholder destination-image-fallback", "No verified photo yet");
+      const count = make("span", "saved-photo-count", "Loading photos");
+      image.addEventListener("error", () => {
+        image.hidden = true;
+        placeholder.hidden = false;
+        placeholder.textContent = "Verified photo unavailable";
+      }, { once: true });
+      photoFrame.append(image, placeholder, count);
+      window.WseGalleryPreview?.apply(destination, image, count, placeholder);
     } else {
-      const placeholder = make("div", "saved-card-image saved-photo-placeholder", "⌖");
-      placeholder.setAttribute("aria-hidden", "true");
-      card.append(placeholder);
+      photoFrame.append(make("span", "saved-photo-placeholder", "Photo unavailable"));
     }
+    card.append(photoFrame);
     const content = make("div", "saved-card-content");
     content.append(make("h2", "", entry.name));
     content.append(make("p", "", destination ? `${destination.country || window.WseDiscovery.countryName(destination.countryCode)}${destination.category ? ` · ${destination.category}` : ""}` : "Saved place"));
@@ -53,7 +56,7 @@ function renderSaved() {
     actions.append(details);
     if (entry.id) {
       const map = make("a", "", "Map");
-      map.href = `/?map=1&place=${encodeURIComponent(entry.id)}`;
+      map.href = `/map?destination=${encodeURIComponent(entry.id)}`;
       actions.append(map);
       const share = make("button", "", "Share"); share.type = "button"; share.dataset.sharePlace = entry.id; share.dataset.placeName = entry.name; actions.append(share);
       const remove = make("button", "", "Remove"); remove.type = "button"; remove.dataset.savePlace = entry.id; remove.dataset.placeName = entry.name; actions.append(remove);

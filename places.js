@@ -88,7 +88,7 @@ function renderPlaces() {
     const actions = document.createElement("div");
     actions.className = "place-row-actions";
     const map = document.createElement("a");
-    map.href = `/?map=1&place=${encodeURIComponent(place.id)}`;
+    map.href = `/map?destination=${encodeURIComponent(place.id)}`;
     map.textContent = "Map";
     const save = document.createElement("button");
     save.type = "button"; save.dataset.savePlace = place.id; save.dataset.placeName = place.name; save.textContent = "Save place";

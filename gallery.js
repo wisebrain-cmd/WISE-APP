@@ -8,12 +8,15 @@ const galleryFilters = [...document.querySelectorAll("[data-gallery-filter]")];
 const lightbox = document.getElementById("gallery-lightbox");
 const lightboxPanel = lightbox.querySelector(".lightbox-panel");
 const lightboxImage = document.getElementById("lightbox-image");
+const lightboxEmpty = document.getElementById("lightbox-empty");
 const lightboxTitle = document.getElementById("lightbox-title");
 const lightboxDescription = document.getElementById("lightbox-description");
 const lightboxLink = document.getElementById("lightbox-destination-link");
 let activeCategory = "all";
 let visibleDestinations = [];
 let lightboxIndex = 0;
+let lightboxPhotos = [];
+let currentLightboxDestination = null;
 let lastFocus = null;
 
 function make(tag, className, text) {
@@ -21,10 +24,6 @@ function make(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function imageUrl(destination, width = 900) {
-  return `https://images.unsplash.com/${destination.image}?auto=format&fit=crop&w=${width}&q=82`;
 }
 
 function destinationMatchesCategory(destination) {
@@ -41,18 +40,21 @@ function renderGallery() {
     const card = make("article", "gallery-card");
     const imageButton = make("button", "gallery-image-button");
     imageButton.type = "button";
-    imageButton.setAttribute("aria-label", `View photo ${index + 1} of ${visibleDestinations.length}: ${destination.name}`);
+    imageButton.setAttribute("aria-label", `View verified photos for ${destination.name}`);
     const image = document.createElement("img");
-    image.src = imageUrl(destination, 960);
-    image.alt = destination.alt || `Scenery in ${destination.name}`;
+    image.alt = "";
+    image.hidden = true;
     image.loading = "lazy";
     image.decoding = "async";
     image.addEventListener("error", () => {
-      image.remove();
-      imageButton.classList.add("photo-missing");
-      imageButton.append(make("span", "photo-missing-label", "Photo unavailable"));
+      image.hidden = true;
+      fallback.hidden = false;
+      fallback.textContent = "Verified photo temporarily unavailable";
     }, { once: true });
-    imageButton.append(image);
+    const fallback = make("span", "destination-image-fallback", "No verified destination photo yet");
+    const photoCount = make("span", "destination-gallery-badge", "Loading photos");
+    imageButton.append(image, fallback, photoCount);
+    window.WseGalleryPreview?.apply(destination, image, photoCount);
     imageButton.addEventListener("click", () => openLightbox(index, imageButton));
 
     const content = make("div", "gallery-card-content");
@@ -81,22 +83,54 @@ function renderRegionOptions() {
 }
 
 function showLightboxPhoto(index) {
-  if (!visibleDestinations.length) return;
-  lightboxIndex = (index + visibleDestinations.length) % visibleDestinations.length;
-  const destination = visibleDestinations[lightboxIndex];
-  lightboxImage.src = imageUrl(destination, 1800);
-  lightboxImage.alt = destination.alt || `Scenery in ${destination.name}`;
-  lightboxTitle.textContent = destination.name;
-  lightboxDescription.textContent = `${lightboxIndex + 1} of ${visibleDestinations.length} · ${destination.country} · ${destination.category}`;
-  lightboxLink.href = `/places/${encodeURIComponent(destination.id)}`;
+  if (!currentLightboxDestination || !lightboxPhotos.length) return;
+  lightboxIndex = (index + lightboxPhotos.length) % lightboxPhotos.length;
+  const destination = currentLightboxDestination;
+  const photo = lightboxPhotos[lightboxIndex];
+  lightboxImage.hidden = false;
+  lightboxEmpty.hidden = true;
+  lightboxImage.src = photo.imageUrl;
+  lightboxImage.alt = photo.description || photo.title;
+  lightboxTitle.textContent = `${destination.name} · ${photo.title}`;
+  lightboxDescription.textContent = `${lightboxIndex + 1} of ${lightboxPhotos.length} verified photos · ${destination.country} · ${destination.category}`;
+  document.getElementById("lightbox-photo-credit").textContent =
+    `${photo.photographer ? `Photo by ${photo.photographer}. ` : ""}License: ${photo.license}.`;
+  const photoSource = document.getElementById("lightbox-photo-source");
+  photoSource.href = photo.sourceUrl;
+  photoSource.hidden = false;
+  lightboxLink.href = `/places/${encodeURIComponent(destination.id)}#destination-photos`;
   lightbox.setAttribute("aria-label", `Destination photo: ${destination.name}`);
-  document.getElementById("lightbox-prev").disabled = visibleDestinations.length < 2;
-  document.getElementById("lightbox-next").disabled = visibleDestinations.length < 2;
+  document.getElementById("lightbox-prev").disabled = lightboxPhotos.length < 2;
+  document.getElementById("lightbox-next").disabled = lightboxPhotos.length < 2;
 }
 
-function openLightbox(index, trigger) {
+async function openLightbox(index, trigger) {
   lastFocus = trigger;
-  showLightboxPhoto(index);
+  currentLightboxDestination = visibleDestinations[index];
+  lightboxPhotos = [];
+  try {
+    const result = await window.WseGalleryPreview.load(currentLightboxDestination.id);
+    lightboxPhotos = result.photos || [];
+  } catch {
+    lightboxPhotos = [];
+  }
+  if (lightboxPhotos.length) {
+    const featuredIndex = lightboxPhotos.findIndex(photo => photo.featured);
+    showLightboxPhoto(featuredIndex < 0 ? 0 : featuredIndex);
+  } else {
+    lightboxImage.removeAttribute("src");
+    lightboxImage.hidden = true;
+    lightboxEmpty.textContent = "No verified destination photos are available yet.";
+    lightboxEmpty.hidden = false;
+    lightboxImage.alt = "";
+    lightboxTitle.textContent = currentLightboxDestination.name;
+    lightboxDescription.textContent = "No verified destination photos are available yet.";
+    document.getElementById("lightbox-photo-credit").textContent = "";
+    document.getElementById("lightbox-photo-source").hidden = true;
+    lightboxLink.href = `/places/${encodeURIComponent(currentLightboxDestination.id)}#destination-photos`;
+    document.getElementById("lightbox-prev").disabled = true;
+    document.getElementById("lightbox-next").disabled = true;
+  }
   lightbox.hidden = false;
   document.body.classList.add("dialog-open");
   document.getElementById("lightbox-close").focus();
@@ -105,8 +139,16 @@ function openLightbox(index, trigger) {
 function closeLightbox() {
   lightbox.hidden = true;
   document.body.classList.remove("dialog-open");
+  lightboxImage.removeAttribute("src");
+  lightboxImage.hidden = false;
   lastFocus?.focus();
 }
+
+lightboxImage.addEventListener("error", () => {
+  lightboxImage.hidden = true;
+  lightboxEmpty.textContent = "This verified photo is temporarily unavailable.";
+  lightboxEmpty.hidden = false;
+});
 
 function trapLightboxFocus(event) {
   const focusable = [...lightboxPanel.querySelectorAll("button:not([disabled]), a[href]")];

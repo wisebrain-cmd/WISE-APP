@@ -58,13 +58,14 @@
   <div class="gallery-lightbox" id="gallery-lightbox" hidden>
     <div class="lightbox-backdrop" data-close-lightbox></div>
     <div class="lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" tabindex="-1">
-      <div class="lightbox-stage"><img id="lightbox-image" alt=""><button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close gallery">×</button><button class="lightbox-arrow lightbox-prev" id="lightbox-prev" type="button" aria-label="Previous photo">‹</button><button class="lightbox-arrow lightbox-next" id="lightbox-next" type="button" aria-label="Next photo">›</button></div>
-      <div class="lightbox-caption"><div><h2 id="lightbox-title"></h2><p id="lightbox-description"></p></div><a id="lightbox-destination-link" href="/places">View destination</a></div>
+      <div class="lightbox-stage"><img id="lightbox-image" alt=""><p id="lightbox-empty" class="lightbox-empty" hidden></p><button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close gallery">×</button><button class="lightbox-arrow lightbox-prev" id="lightbox-prev" type="button" aria-label="Previous photo">‹</button><button class="lightbox-arrow lightbox-next" id="lightbox-next" type="button" aria-label="Next photo">›</button></div>
+      <div class="lightbox-caption"><div><h2 id="lightbox-title"></h2><p id="lightbox-description"></p><p id="lightbox-photo-credit"></p></div><div class="lightbox-links"><a id="lightbox-photo-source" href="/" target="_blank" rel="noreferrer" hidden>Photo source</a><a id="lightbox-destination-link" href="/places">View destination</a></div></div>
     </div>
   </div>
 
   <script src="/preferences.js"></script>
   <script src="/destinations.js"></script>
+  <script src="/gallery-preview.js"></script>
   <script src="/discovery.js"></script>
   <script src="/notifications-widget.js"></script>
   <script src="/gallery.js"></script>

@@ -237,8 +237,17 @@
         return;
       }
       const mapLink = event.target.closest("[data-map-link]");
-      if (mapLink && window.location.pathname === "/" && document.getElementById("open-map-dialog")) {
-        event.preventDefault(); document.getElementById("open-map-dialog").click();
+      if (mapLink) {
+        const target = new URL(mapLink.href, window.location.href);
+        const dialogButton = document.getElementById("open-map-dialog");
+        if (window.location.pathname === "/" && target.pathname === "/" && target.searchParams.get("map") === "1" && dialogButton) {
+          event.preventDefault();
+          dialogButton.click();
+          return;
+        }
+        const destination = target.searchParams.get("destination") || target.searchParams.get("place");
+        event.preventDefault();
+        window.location.assign(destination ? `/map?destination=${encodeURIComponent(destination)}` : "/map");
       }
     });
 
