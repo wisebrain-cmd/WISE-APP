@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Manage WSE Adventures destinations and map locations.">
+  <title>Map locations · WSE Adventures Admin</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/platform.css">
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/map.css">
+  <script src="/vendor/leaflet.js" defer></script>
+  <script src="/map-admin.js" defer></script>
+</head>
+<body>
+  <header class="platform-header">
+    <a class="platform-brand" href="/">WSE Adventures</a>
+    <nav class="platform-nav" aria-label="Administrator navigation">
+      <a href="/admin">Overview</a>
+      <a href="/admin/map-locations" aria-current="page">Map locations</a>
+      <a href="/admin/galleries">Destination galleries</a>
+      <a href="/admin/agents">Agent control</a>
+      <a href="/dashboard">My account</a>
+    </nav>
+  </header>
+  <main class="platform-shell" id="map-admin-root" aria-live="polite">
+    <div class="platform-loading" role="status">Loading map location tools…</div>
+  </main>
+</body>
+</html>

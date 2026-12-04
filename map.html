@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Search destinations, discover nearby places and plan a route with WSE Adventures.">
+  <meta name="theme-color" content="#f1f4ee">
+  <title>Explore the map · WSE Adventures</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/platform.css">
+  <link rel="stylesheet" href="/discovery.css">
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/vendor/markercluster.css">
+  <link rel="stylesheet" href="/vendor/markercluster-default.css">
+  <link rel="stylesheet" href="/map.css">
+  <script src="/preferences.js" defer></script>
+  <script src="/destinations.js" defer></script>
+  <script src="/discovery.js" defer></script>
+  <script src="/notifications-widget.js" defer></script>
+  <script src="/vendor/leaflet.js" defer></script>
+  <script src="/vendor/markercluster.js" defer></script>
+  <script src="/map-app.js" defer></script>
+</head>
+<body class="map-app-page">
+  <header class="site-header map-site-header">
+    <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+      <a class="nav-title" href="/" aria-label="WSE Adventures home"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="m15.5 8.5-2.3 4.7-4.7 2.3 2.3-4.7z"></path></svg></span><span>WSE Adventures</span></a>
+      <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Explore</button>
+      <div class="primary-nav" id="primary-nav">
+        <a href="/map" aria-current="page">Map</a>
+        <a href="/places">Locations</a>
+        <a href="/gallery">Gallery</a>
+        <a href="/saved">Saved places</a>
+      </div>
+      <div class="account-actions" id="account-actions"><a class="login-action" href="/login.html">Sign in</a><span id="notification-control"></span></div>
+    </nav>
+  </header>
+  <main class="map-app" id="map-app">
+    <div class="map-stage" id="map-stage">
+      <div id="adventure-map" class="adventure-map" role="application" aria-label="Interactive WSE Adventures map"></div>
+      <div class="map-topbar">
+        <form id="map-search-form" class="map-app-search" role="search" autocomplete="off">
+          <label class="visually-hidden" for="map-search-input">Search cities, destinations and attractions</label>
+          <span aria-hidden="true">⌕</span>
+          <input id="map-search-input" type="search" placeholder="Search places or destinations" aria-controls="map-search-results" aria-expanded="false" aria-autocomplete="list">
+          <button type="button" id="map-search-clear" aria-label="Clear search" hidden>×</button>
+          <button type="submit">Search</button>
+          <div class="map-search-results" id="map-search-results" role="listbox" aria-label="Map search suggestions" hidden></div>
+        </form>
+        <div class="map-top-actions">
+          <button id="map-directions-toggle" type="button" aria-controls="map-directions-panel">Directions</button>
+          <button id="map-nearby-toggle" type="button" aria-controls="map-nearby-panel">Nearby</button>
+        </div>
+      </div>
+      <div class="map-controls" role="group" aria-label="Map controls">
+        <button id="map-zoom-in" type="button" aria-label="Zoom in">+</button>
+        <button id="map-zoom-out" type="button" aria-label="Zoom out">−</button>
+        <button id="map-locate" type="button" aria-label="Show my location">⌖</button>
+        <button id="map-follow" type="button" aria-pressed="false" aria-label="Follow my location">Follow</button>
+        <label class="visually-hidden" for="map-type">Map type</label>
+        <select id="map-type" aria-label="Map type">
+          <option value="standard">Map</option>
+          <option value="satellite">Satellite</option>
+          <option value="terrain">Terrain</option>
+        </select>
+        <button id="map-home" type="button" aria-label="Return to the default map view">Home</button>
+        <button id="map-fullscreen" type="button" aria-pressed="false" aria-label="View map full screen">⛶</button>
+      </div>
+      <aside class="map-explorer" id="map-explorer" aria-label="Map search and filters">
+        <div class="map-panel-heading">
+          <div><p class="map-app-kicker">Explore WSE Adventures</p><h1>Find a place to go</h1></div>
+          <button type="button" class="map-panel-close" data-close-panel aria-label="Close map panel">×</button>
+        </div>
+        <div class="map-filter-bar" id="map-filter-bar" role="group" aria-label="Filter destinations"></div>
+        <p class="map-app-status" id="map-status" role="status" aria-live="polite">Loading map destinations…</p>
+        <section class="map-results-section" aria-labelledby="map-results-heading">
+          <h2 id="map-results-heading">Places in this area</h2>
+          <p class="map-results-empty" id="map-results-empty">Move the map or search for a place to explore destinations.</p>
+          <div id="map-result-list" class="map-result-list" aria-live="polite"></div>
+        </section>
+        <details class="map-legend" id="map-legend" open>
+          <summary>Map legend</summary>
+          <ul>
+            <li><span class="legend-dot city"></span>Destination</li>
+            <li><span class="legend-dot attraction"></span>Attraction</li>
+            <li><span class="legend-dot nature"></span>Nature</li>
+            <li><span class="legend-dot culture"></span>Culture</li>
+            <li><span class="legend-dot user"></span>Your location</li>
+          </ul>
+        </details>
+        <a class="map-saved-link" href="/saved">View saved places →</a>
+      </aside>
+      <section class="map-detail-panel" id="map-detail-panel" aria-label="Selected location" aria-live="polite" hidden>
+        <div class="map-panel-heading">
+          <div><p class="map-app-kicker" id="map-place-category"></p><h2 id="map-place-name"></h2></div>
+          <button type="button" id="map-place-close" class="map-panel-close" aria-label="Close location details">×</button>
+        </div>
+        <img id="map-place-image" class="map-place-image" alt="" hidden>
+        <p id="map-place-description" class="map-place-description"></p>
+        <dl class="map-place-facts" id="map-place-facts"></dl>
+        <p id="map-weather" class="map-weather" hidden></p>
+        <div class="map-place-actions">
+          <button id="map-place-directions" type="button">Directions</button>
+          <button id="map-place-save" type="button" data-save-place hidden>Save place</button>
+          <button id="map-place-share" type="button" data-share-place>Share</button>
+          <a id="map-place-photos" href="/places">View photos</a>
+          <a id="map-place-details" href="/places">View details</a>
+        </div>
+      </section>
+      <section class="map-flyout" id="map-directions-panel" aria-labelledby="map-directions-title" hidden>
+        <div class="map-panel-heading"><h2 id="map-directions-title">Plan a route</h2><button type="button" class="map-panel-close" data-close-panel aria-label="Close directions">×</button></div>
+        <form id="map-route-form">
+          <label for="map-route-start">From</label>
+          <input id="map-route-start" type="text" value="My location" autocomplete="off" required>
+          <label for="map-route-destination">To</label>
+          <input id="map-route-destination" type="text" autocomplete="off" placeholder="Choose or search a destination" required>
+          <button type="button" id="map-route-swap" class="map-route-swap">Swap start and destination</button>
+          <label for="map-route-mode">Travel mode</label>
+          <select id="map-route-mode"></select>
+          <button type="submit" id="map-route-submit">Get directions</button>
+        </form>
+        <p id="map-route-status" class="map-app-status" role="status" aria-live="polite"></p>
+        <div id="map-route-results"></div>
+        <div id="map-route-steps"></div>
+      </section>
+      <section class="map-flyout" id="map-nearby-panel" aria-labelledby="map-nearby-title" hidden>
+        <div class="map-panel-heading"><h2 id="map-nearby-title">Nearby places</h2><button type="button" class="map-panel-close" data-close-panel aria-label="Close nearby places">×</button></div>
+        <form id="map-nearby-form">
+          <label for="map-nearby-category">Find</label>
+          <select id="map-nearby-category">
+            <option value="attractions">Attractions</option>
+            <option value="restaurants">Restaurants</option>
+            <option value="hotels">Hotels</option>
+            <option value="beaches">Beaches</option>
+            <option value="nature">Nature</option>
+            <option value="all">All nearby places</option>
+          </select>
+          <label for="map-nearby-radius">Within</label>
+          <select id="map-nearby-radius">
+            <option value="1">1 km</option><option value="5" selected>5 km</option><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option>
+          </select>
+          <button type="submit">Search this area</button>
+        </form>
+        <p id="map-nearby-status" class="map-app-status" role="status" aria-live="polite"></p>
+        <p id="map-nearby-empty" class="map-results-empty" hidden>No nearby places found in this radius.</p>
+        <div id="map-nearby-results" class="map-result-list"></div>
+      </section>
+      <div class="map-toast" id="map-toast" role="status" aria-live="polite" hidden></div>
+    </div>
+  </main>
+  <nav class="map-mobile-nav" aria-label="Quick navigation">
+    <a href="/">Home</a><a href="/map" aria-current="page">Map</a><a href="/places">Places</a><a href="/saved">Saved</a>
+  </nav>
+</body>
+</html>

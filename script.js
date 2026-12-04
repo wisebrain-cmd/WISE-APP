@@ -1,317 +1,502 @@
-const adventures = [
-  { id: "adv-001", title: "Sunrise Rooftop Sketch", description: "Pack a small sketchbook and catch the first light from a nearby rooftop.", category: "Creative", effortLevel: "Low", location: { name: "Northbridge Rooftop", latitude: 47.6062, longitude: -122.3321 }, completed: false },
-  { id: "adv-002", title: "Hidden Alley Coffee Loop", description: "Walk a short loop of alley cafes and journal one new detail in each.", category: "Food & Drink", effortLevel: "Medium", location: { name: "Old Town Alleyways", latitude: 45.5234, longitude: -122.6762 }, completed: true },
-  { id: "adv-003", title: "Pocket Park Picnic", description: "Grab a snack and find a tucked-away park bench to reset your day.", category: "Nature", effortLevel: "Low", location: { name: "Willow Pocket Park", latitude: 40.7128, longitude: -74.006 }, completed: false }
-];
+"use strict";
 
-const mapConfig = window.WISE_MAPS_CONFIG || {
-  apiKey: "",
-  center: { lat: 39.5, lng: -98.35 },
-  zoom: 4
-};
+const featuredGrid = document.getElementById("featured-grid");
+const nearbyGrid = document.getElementById("nearby-grid");
+const nearbyStatus = document.getElementById("nearby-status");
+const nearbyButton = document.getElementById("find-nearby");
+const nearbyRadius = document.getElementById("nearby-radius");
+const nearbyFilters = [...document.querySelectorAll("[data-nearby-filter]")];
+const featuredDestinations = window.WSE_DESTINATIONS || [];
+let seasonalCampaign = null;
+let currentSlide = 0;
+let slides = featuredDestinations.slice();
+let nearbyLocation;
+let nearbySearchRequest = 0;
+let activeNearbyFilter = "all";
+let slideTimer;
+let selectedTripDate = "";
 
-const mapLocations = createMapLocations();
-const grid = document.getElementById("adventures-grid");
-const accountActions = document.getElementById("account-actions");
-const heroHint = document.getElementById("hero-hint");
-const mapDialog = document.getElementById("map-dialog");
-const mapCanvas = document.getElementById("map-canvas");
-const mapSummary = document.getElementById("map-summary");
-const insightList = document.getElementById("insight-list");
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
-function createMapLocations() {
-  const citySeeds = [
-    { name: "Seattle", lat: 47.6062, lng: -122.3321 },
-    { name: "Portland", lat: 45.5152, lng: -122.6784 },
-    { name: "San Francisco", lat: 37.7749, lng: -122.4194 },
-    { name: "Los Angeles", lat: 34.0522, lng: -118.2437 },
-    { name: "Denver", lat: 39.7392, lng: -104.9903 },
-    { name: "Chicago", lat: 41.8781, lng: -87.6298 },
-    { name: "New York", lat: 40.7128, lng: -74.006 },
-    { name: "Boston", lat: 42.3601, lng: -71.0589 },
-    { name: "Austin", lat: 30.2672, lng: -97.7431 },
-    { name: "Miami", lat: 25.7617, lng: -80.1918 },
-    { name: "Atlanta", lat: 33.749, lng: -84.388 },
-    { name: "Nashville", lat: 36.1627, lng: -86.7816 },
-    { name: "Toronto", lat: 43.6532, lng: -79.3832 },
-    { name: "Mexico City", lat: 19.4326, lng: -99.1332 },
-    { name: "Vancouver", lat: 49.2827, lng: -123.1207 },
-    { name: "Honolulu", lat: 21.3069, lng: -157.8583 }
-  ];
+function destinationCard(destination) {
+  const card = make("article", "destination-card");
+  const imageLink = make("a", "destination-image-link");
+  imageLink.href = `/places/${encodeURIComponent(destination.id)}`;
+  imageLink.setAttribute("aria-label", `View ${destination.name} destination details`);
+  const image = document.createElement("img");
+  image.className = "destination-image";
+  image.alt = "";
+  image.hidden = true;
+  image.loading = "lazy";
+  image.decoding = "async";
+  const imageFallback = make("span", "destination-image-fallback", "No verified destination photo yet");
+  image.addEventListener("error", () => {
+    image.hidden = true;
+    imageFallback.hidden = false;
+    imageFallback.textContent = "Verified photo temporarily unavailable";
+  }, { once: true });
+  const category = make("span", "destination-category", destination.category || "Destination");
+  const photoCount = make("span", "destination-gallery-badge", "Loading photos");
+  imageLink.append(image, imageFallback, category, photoCount);
+  window.WseGalleryPreview?.apply(destination, image, photoCount);
 
-  const categories = ["Creative", "Nature", "Food & Drink", "Wellness", "Nightlife", "Culture", "Discovery", "Outdoors"];
-  const highlightNames = ["Rooftop", "Trailhead", "Garden", "Harbor", "Lantern", "Studio", "Lookout", "Market", "Pier"];
+  const content = make("div", "destination-content");
+  const titleRow = make("div", "destination-title-row");
+  const title = make("h3", "", destination.name);
+  const country = make("span", "destination-country", destination.country || window.WseDiscovery?.countryName(destination.countryCode) || "");
+  titleRow.append(title);
+  const description = make("p", "destination-description", destination.description || "Open this place to see details, current weather, and visitor feedback.");
+  const actions = make("div", "destination-actions");
+  const details = make("a", "", "View details"); details.href = `/places/${encodeURIComponent(destination.id)}`;
+  const save = make("button", "", "Save place"); save.type = "button"; save.dataset.savePlace = destination.id; save.dataset.placeName = destination.name;
+  const share = make("button", "", "Share"); share.type = "button"; share.dataset.sharePlace = destination.id; share.dataset.placeName = destination.name;
+  actions.append(details, save, share);
+  content.append(titleRow, country, description, actions);
+  card.append(imageLink, content);
+  return card;
+}
 
-  return Array.from({ length: 240 }, (_, index) => {
-    const city = citySeeds[index % citySeeds.length];
-    const category = categories[index % categories.length];
-    const highlight = index % 8 === 0;
-    const offsetLat = (Math.random() - 0.5) * 1.8;
-    const offsetLng = (Math.random() - 0.5) * 2.4;
-    const latitude = Number((city.lat + offsetLat).toFixed(4));
-    const longitude = Number((city.lng + offsetLng).toFixed(4));
-    const placeName = highlight
-      ? `${city.name} ${highlightNames[index % highlightNames.length]}`
-      : `${city.name} ${category} ${index % 7 + 1}`;
-
-    return {
-      id: `location-${index + 1}`,
-      name: placeName,
-      category,
-      insight: highlight
-        ? "High-visibility spot with strong seasonal demand and easy foot traffic."
-        : "Promising area for a micro-adventure with walkable access and a clear local vibe.",
-      highlight,
-      latitude,
-      longitude
-    };
+function renderFeaturedDestinations() {
+  if (!featuredGrid) return;
+  const campaignFirst = seasonalCampaign?.destinationIds || [];
+  const ordered = [...featuredDestinations].sort((left, right) => {
+    const leftIndex = campaignFirst.indexOf(left.id);
+    const rightIndex = campaignFirst.indexOf(right.id);
+    return (leftIndex < 0 ? Number.MAX_SAFE_INTEGER : leftIndex) - (rightIndex < 0 ? Number.MAX_SAFE_INTEGER : rightIndex);
   });
+  featuredGrid.replaceChildren(...ordered.map(place => destinationCard(place)));
+  window.WseDiscovery?.updateSaveButtons();
 }
 
-function renderMapSummary() {
-  const highlighted = mapLocations.filter((location) => location.highlight).length;
-  const uniqueCategories = new Set(mapLocations.map((location) => location.category)).size;
-
-  const summaryItems = [
-    { label: "Locations", value: `${mapLocations.length}` },
-    { label: "Highlights", value: `${highlighted}` },
-    { label: "Categories", value: `${uniqueCategories}` },
-    { label: "Coverage", value: `${mapLocations.length > 200 ? "National" : "Regional"}` }
-  ];
-
-  mapSummary.replaceChildren();
-  summaryItems.forEach((item) => {
-    const row = document.createElement("li");
-    const label = document.createElement("span");
-    const value = document.createElement("strong");
-    label.textContent = item.label;
-    value.textContent = item.value;
-    row.append(label, value);
-    mapSummary.appendChild(row);
-  });
+function renderSavedPreview() {
+  const section = document.getElementById("saved-preview");
+  const host = document.getElementById("saved-preview-grid");
+  if (!section || !host) return;
+  const saved = window.WseDiscovery?.getState().saved || [];
+  const places = saved.map(entry => featuredDestinations.find(place => place.id === entry.id)).filter(Boolean).slice(0, 3);
+  section.hidden = places.length === 0;
+  host.replaceChildren(...places.map(place => destinationCard(place)));
+  window.WseDiscovery?.updateSaveButtons();
 }
 
-function renderInsights() {
-  const featured = [...new Map(
-    mapLocations.map((location) => [location.category, location])
-  ).values()].slice(0, 5);
-
-  insightList.replaceChildren();
-  featured.forEach((location) => {
-    const item = document.createElement("li");
-    item.className = "insight-item";
-    const title = document.createElement("strong");
-    title.textContent = location.category;
-    const copy = document.createElement("span");
-    copy.textContent = location.insight;
-    item.append(title, copy);
-    insightList.appendChild(item);
-  });
+function preferredTimeZone() {
+  return window.WseDiscovery?.getState().settings?.appearance?.timeZone
+    || window.WsePreferences?.readCache()?.timeZone
+    || Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-function renderFallbackMap() {
-  mapCanvas.replaceChildren();
-  const background = document.createElement("div");
-  background.className = "map-fallback-layer";
-  mapCanvas.appendChild(background);
-
-  mapLocations.forEach((location) => {
-    const marker = document.createElement("button");
-    marker.type = "button";
-    marker.className = `map-pin${location.highlight ? " is-highlight" : ""}`;
-    marker.title = `${location.name} · ${location.category}`;
-    marker.setAttribute("aria-label", `${location.name}. ${location.insight}`);
-    marker.style.left = `${((location.longitude + 180) / 360) * 100}%`;
-    marker.style.top = `${((90 - location.latitude) / 180) * 100}%`;
-    marker.addEventListener("click", () => {
-      heroHint.textContent = `${location.name} · ${location.insight}`;
-    });
-    mapCanvas.appendChild(marker);
-  });
+function zonedDateKey(date = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: preferredTimeZone(), year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-function loadGoogleMapsScript(apiKey) {
-  return new Promise((resolve, reject) => {
-    if (window.google && window.google.maps) {
-      resolve();
-      return;
-    }
-
-    const existingScript = document.getElementById("google-maps-script");
-    if (existingScript) {
-      existingScript.addEventListener("load", () => resolve(), { once: true });
-      existingScript.addEventListener("error", () => reject(new Error("Google Maps failed to load.")), { once: true });
-      return;
-    }
-
-    if (!apiKey) {
-      reject(new Error("Google Maps API key is not configured."));
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.id = "google-maps-script";
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&callback=WISE_MAPS_READY`;
-    script.async = true;
-    script.defer = true;
-    window.WISE_MAPS_READY = () => resolve();
-    script.addEventListener("error", () => reject(new Error("Google Maps failed to load.")));
-    document.head.appendChild(script);
-  });
+function dateFromKey(key) {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 12));
 }
 
-function initializeGoogleMap() {
-  if (!window.google || !window.google.maps) {
-    renderFallbackMap();
-    return;
-  }
-
-  const position = { lat: mapConfig.center.lat, lng: mapConfig.center.lng };
-  const bounds = new google.maps.LatLngBounds();
-  const map = new google.maps.Map(mapCanvas, {
-    center: position,
-    zoom: mapConfig.zoom,
-    mapTypeControl: false,
-    streetViewControl: false,
-    fullscreenControl: true,
-    disableDefaultUI: true
-  });
-
-  mapLocations.forEach((location) => {
-    const markerPosition = { lat: location.latitude, lng: location.longitude };
-    const marker = new google.maps.Marker({
-      position: markerPosition,
-      map,
-      title: location.name,
-      icon: {
-        path: google.maps.SymbolPath.CIRCLE,
-        scale: location.highlight ? 9 : 7,
-        fillColor: location.highlight ? "#f18c51" : "#4d7db8",
-        fillOpacity: 1,
-        strokeColor: "#ffffff",
-        strokeWeight: 2
-      }
-    });
-
-    const infoWindow = new google.maps.InfoWindow({
-      content: `<div style="max-width: 220px;"><strong>${location.name}</strong><br><span>${location.category}</span><br><small>${location.insight}</small></div>`
-    });
-
-    marker.addListener("click", () => {
-      infoWindow.open({ anchor: marker, map });
-    });
-
-    bounds.extend(markerPosition);
-  });
-
-  if (mapLocations.length > 0) {
-    map.fitBounds(bounds);
-  }
+function addDaysToKey(key, offset) {
+  const date = dateFromKey(key);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
 }
 
-function openMapDialog() {
-  if (!mapDialog) return;
-  mapDialog.hidden = false;
-  renderMapSummary();
-  renderInsights();
-
-  if (mapConfig.apiKey) {
-    loadGoogleMapsScript(mapConfig.apiKey)
-      .then(() => initializeGoogleMap())
-      .catch(() => renderFallbackMap());
-  } else {
-    renderFallbackMap();
-  }
+function formatTripDate(key, options) {
+  // Date-only keys are already in the user's calendar timezone. Format them in UTC
+  // so zones east of UTC do not roll the chosen date into the following day.
+  return new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...options }).format(dateFromKey(key));
 }
 
-function closeMapDialog() {
-  if (!mapDialog) return;
-  mapDialog.hidden = true;
+function campaignActive(campaign, dateKey = zonedDateKey()) {
+  if (!campaign || !/^\d{2}-\d{2}$/.test(campaign.start || "") || !/^\d{2}-\d{2}$/.test(campaign.end || "")) return false;
+  const today = dateKey.slice(5);
+  return campaign.start <= campaign.end
+    ? today >= campaign.start && today <= campaign.end
+    : today >= campaign.start || today <= campaign.end;
 }
 
-function renderAdventures(items) {
-  grid.replaceChildren();
-  items.forEach((adventure) => {
-    const card = document.createElement("article");
-    card.className = "adventure-card";
-    const top = document.createElement("div"); top.className = "adventure-top";
-    const heading = document.createElement("h3"); heading.textContent = adventure.title;
-    const status = document.createElement("span"); status.className = "adventure-status";
-    status.dataset.completed = String(adventure.completed);
-    status.textContent = adventure.completed ? "Completed" : "In progress";
-    top.append(heading, status);
-    const description = document.createElement("p"); description.className = "adventure-description"; description.textContent = adventure.description;
-    const meta = document.createElement("div"); meta.className = "adventure-meta";
-    const category = document.createElement("span"); category.textContent = adventure.category;
-    const effort = document.createElement("span"); effort.textContent = adventure.effortLevel + " effort";
-    meta.append(category, effort);
-    const location = document.createElement("div"); location.className = "adventure-location";
-    const place = document.createElement("strong"); place.textContent = adventure.location.name;
-    const coords = document.createElement("span"); coords.textContent = adventure.location.latitude.toFixed(4) + ", " + adventure.location.longitude.toFixed(4);
-    location.append(place, coords);
-    card.append(top, description, meta, location);
-    grid.appendChild(card);
-  });
-}
-
-function showLoggedOut() {
-  accountActions.replaceChildren();
-  const login = document.createElement("a"); login.className = "nav-link"; login.href = "/login.html"; login.textContent = "Sign in";
-  const signup = document.createElement("a"); signup.className = "nav-cta"; signup.href = "/login.html?mode=register"; signup.textContent = "Create account";
-  accountActions.append(login, signup);
-}
-
-async function refreshAccount() {
+async function loadSeasonalCampaign() {
   try {
-    const response = await fetch("/api/me", { credentials: "same-origin" });
-    if (!response.ok) { showLoggedOut(); return; }
-    const { user } = await response.json();
-    accountActions.replaceChildren();
-    const welcome = document.createElement("span"); welcome.className = "account-welcome"; welcome.textContent = "Hi, " + user.name;
-    const logout = document.createElement("button"); logout.className = "logout-button"; logout.type = "button"; logout.textContent = "Log out";
-    logout.addEventListener("click", logoutUser);
-    accountActions.append(welcome, logout);
-  } catch { showLoggedOut(); }
+    const response = await fetch("/seasonal-campaigns.json", { credentials: "same-origin" });
+    if (!response.ok) throw new Error("Seasonal suggestions are unavailable.");
+    const campaigns = await response.json();
+    seasonalCampaign = Array.isArray(campaigns) ? campaigns.find(campaign => campaignActive(campaign)) || null : null;
+  } catch {
+    seasonalCampaign = null;
+  }
+  renderSeasonalFeature();
+  renderFeaturedDestinations();
+  configureSlides();
 }
 
-async function logoutUser() {
-  const button = accountActions.querySelector("button");
-  if (button) button.disabled = true;
+function renderSeasonalFeature() {
+  const label = document.getElementById("seasonal-label");
+  const title = document.getElementById("seasonal-title");
+  const description = document.getElementById("seasonal-description");
+  const link = document.getElementById("seasonal-link");
+  const imageLink = document.getElementById("seasonal-image-link");
+  const image = document.getElementById("seasonal-image");
+  if (!label || !title || !description || !link || !imageLink || !image) return;
+  const firstId = seasonalCampaign?.destinationIds?.[0];
+  const destination = featuredDestinations.find(place => place.id === firstId) || featuredDestinations[2];
+  label.textContent = seasonalCampaign?.label || "A little inspiration for the season";
+  title.textContent = seasonalCampaign?.title || "Make space for a change of scene.";
+  description.textContent = seasonalCampaign?.description || "Browse a hand-picked group of places whenever you are ready for a new view.";
+  if (destination) {
+    const href = `/places/${encodeURIComponent(destination.id)}`;
+    image.hidden = false;
+    const source = destinationImageUrl(destination, 1100);
+    image.onerror = () => { if (image.src === source) image.hidden = true; };
+    image.src = source;
+    image.alt = destination.alt || `Scenery in ${destination.name}`;
+    imageLink.href = href;
+    imageLink.setAttribute("aria-label", `View ${destination.name} destination details`);
+    link.href = href;
+    link.textContent = `Explore ${destination.name}`;
+  }
+  document.documentElement.dataset.season = seasonalCampaign?.season || "default";
+}
+
+function configureSlides() {
+  const preferred = seasonalCampaign?.heroIds || [];
+  slides = [...featuredDestinations].sort((left, right) => {
+    const leftIndex = preferred.indexOf(left.id);
+    const rightIndex = preferred.indexOf(right.id);
+    return (leftIndex < 0 ? Number.MAX_SAFE_INTEGER : leftIndex) - (rightIndex < 0 ? Number.MAX_SAFE_INTEGER : rightIndex);
+  });
+  currentSlide = 0;
+  const dots = document.getElementById("hero-dots");
+  if (dots) {
+    dots.replaceChildren(...slides.map((destination, index) => {
+      const dot = make("button", "hero-dot");
+      dot.type = "button";
+      dot.setAttribute("aria-label", `Show ${destination.name}`);
+      dot.setAttribute("aria-current", String(index === currentSlide));
+      dot.addEventListener("click", () => { showSlide(index); resetSlideTimer(); });
+      return dot;
+    }));
+  }
+  showSlide(0);
+}
+
+function showSlide(index) {
+  if (!slides.length) return;
+  currentSlide = (index + slides.length) % slides.length;
+  const destination = slides[currentSlide];
+  const image = document.getElementById("hero-image");
+  image.hidden = false;
+  const source = destinationImageUrl(destination, 1800);
+  image.onerror = () => { if (image.src === source) image.hidden = true; };
+  image.src = source;
+  image.alt = destination.alt || `Scenery in ${destination.name}, ${destination.country}`;
+  document.getElementById("hero-title").textContent = destination.name;
+  document.getElementById("hero-description").textContent = destination.description;
+  document.getElementById("hero-kicker").textContent = seasonalCampaign?.label || destination.mood;
+  document.getElementById("hero-country").textContent = destination.country;
+  document.getElementById("hero-category").textContent = destination.category;
+  const view = document.getElementById("hero-view-link");
+  view.href = `/places/${encodeURIComponent(destination.id)}`;
+  view.textContent = `Explore ${destination.name}`;
+  const save = document.getElementById("hero-save-button");
+  save.dataset.savePlace = destination.id;
+  save.dataset.placeName = destination.name;
+  save.dataset.saveLabel = "Save place";
+  document.getElementById("hero-count").textContent = `${currentSlide + 1} / ${slides.length}`;
+  document.querySelectorAll(".hero-dot").forEach((dot, dotIndex) => dot.setAttribute("aria-current", String(dotIndex === currentSlide)));
+  window.WseDiscovery?.updateSaveButtons();
+}
+
+function motionReduced() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    || document.documentElement.dataset.reducedMotion === "true";
+}
+
+function resetSlideTimer() {
+  window.clearInterval(slideTimer);
+  if (motionReduced() || document.hidden || slides.length < 2) return;
+  slideTimer = window.setInterval(() => showSlide(currentSlide + 1), 7200);
+}
+
+function initSlideshow() {
+  document.getElementById("hero-previous")?.addEventListener("click", () => { showSlide(currentSlide - 1); resetSlideTimer(); });
+  document.getElementById("hero-next")?.addEventListener("click", () => { showSlide(currentSlide + 1); resetSlideTimer(); });
+  const hero = document.querySelector(".home-hero");
+  hero?.addEventListener("mouseenter", () => window.clearInterval(slideTimer));
+  hero?.addEventListener("mouseleave", resetSlideTimer);
+  hero?.addEventListener("focusin", () => window.clearInterval(slideTimer));
+  hero?.addEventListener("focusout", event => { if (!hero.contains(event.relatedTarget)) resetSlideTimer(); });
+  document.addEventListener("visibilitychange", resetSlideTimer);
+  window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", resetSlideTimer);
+  window.addEventListener("wse:discovery-ready", resetSlideTimer);
+  resetSlideTimer();
+}
+
+function initializeDates() {
+  const today = zonedDateKey();
+  selectedTripDate = today;
+  document.getElementById("today-weekday").textContent = formatTripDate(today, { weekday: "long" });
+  document.getElementById("today-date").textContent = formatTripDate(today, { month: "long", day: "numeric", year: "numeric" });
+  const containers = [document.getElementById("home-day-selector"), document.getElementById("trip-day-selector")].filter(Boolean);
+  containers.forEach(container => {
+    container.replaceChildren();
+    for (let offset = 0; offset < 7; offset += 1) {
+      const date = addDaysToKey(today, offset);
+      const button = make("button", "day-button");
+      button.type = "button";
+      button.dataset.tripDate = date;
+      button.setAttribute("aria-pressed", String(offset === 0));
+      const day = make("span", "", formatTripDate(date, { weekday: "short" }));
+      const number = make("strong", "", formatTripDate(date, { day: "numeric" }));
+      button.append(day, number);
+      button.addEventListener("click", () => { selectedTripDate = date; updateSelectedTripDate(); });
+      container.append(button);
+    }
+  });
+  updateSelectedTripDate();
+}
+
+function plannerHref() {
+  const formattedDate = formatTripDate(selectedTripDate || zonedDateKey(), { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const prompt = `Help me plan a trip or day out for ${formattedDate}. Suggest suitable places, activities, and a simple itinerary using current destination information.`;
+  const destination = `/agents?prompt=${encodeURIComponent(prompt)}`;
+  const user = window.WseDiscovery?.getState().user;
+  return user ? destination : `/login.html?next=${encodeURIComponent(destination)}`;
+}
+
+function updateSelectedTripDate() {
+  document.querySelectorAll("[data-trip-date]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.tripDate === selectedTripDate));
+  });
+  const label = document.getElementById("trip-date-label");
+  if (label) label.textContent = `Planning for ${formatTripDate(selectedTripDate || zonedDateKey(), { weekday: "long", month: "long", day: "numeric" })}.`;
+  const href = plannerHref();
+  for (const id of ["trip-planner-link", "ai-planner-link", "mobile-plan-link", "desktop-plan-link"]) {
+    const link = document.getElementById(id);
+    if (link) link.href = href;
+  }
+}
+
+function showWeatherError(error, status) {
+  status.textContent = error.code === 1
+    ? "Location access was not allowed. You can still explore destinations and the map."
+    : error.code === 3
+      ? "We could not get your location in time. Please try again."
+      : error.message || "Local weather is temporarily unavailable.";
+}
+
+async function checkLocalWeather() {
+  const button = document.getElementById("check-weather");
+  const status = document.getElementById("weather-status");
+  if (!button || !status) return;
+  button.disabled = true;
+  status.textContent = "Requesting location permission…";
   try {
-    const csrfResponse = await fetch("/api/csrf", { credentials: "same-origin" });
-    if (!csrfResponse.ok) throw new Error("Security token unavailable");
-    const csrf = await csrfResponse.json();
-    const response = await fetch("/api/logout", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf.csrfToken }, body: "{}"
-    });
-    if (!response.ok) throw new Error("Logout failed");
-    showLoggedOut(); heroHint.textContent = "You have been logged out safely.";
-  } catch { heroHint.textContent = "Could not log out. Please try again."; if (button) button.disabled = false; }
+    const location = await getCurrentDeviceLocation();
+    const preferences = window.WsePreferences?.readCache() || {};
+    const temperatureUnit = window.WseDiscovery?.getState().settings?.appearance?.temperatureUnits || preferences.temperatureUnits || "celsius";
+    const query = new URLSearchParams({ latitude: String(location.latitude), longitude: String(location.longitude), temperatureUnit });
+    const response = await fetch(`/api/weather?${query}`, { credentials: "same-origin" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Local weather is temporarily unavailable.");
+    const current = result.current || {};
+    const unit = result.units?.temperature_2m || (temperatureUnit === "fahrenheit" ? "°F" : "°C");
+    const weatherLabels = { 0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Foggy", 48: "Foggy", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 80: "Showers", 81: "Rain showers", 82: "Heavy showers", 95: "Thunderstorms" };
+    const temperature = Number.isFinite(current.temperature_2m) ? `${Math.round(current.temperature_2m)} ${unit}` : "Current conditions";
+    status.className = "weather-status weather-result";
+    status.textContent = `${temperature} · ${weatherLabels[current.weather_code] || "Current weather"}. Coordinates are not saved.`;
+  } catch (error) {
+    status.className = "weather-status";
+    showWeatherError(error, status);
+  } finally {
+    button.disabled = false;
+  }
 }
 
-let nextIndex = 0;
-document.getElementById("next-adventure").addEventListener("click", () => {
-  const adventure = adventures[nextIndex % adventures.length]; nextIndex += 1;
-  heroHint.textContent = "Try this: " + adventure.title + " · " + adventure.effortLevel + " effort.";
-  document.getElementById("adventures-title").scrollIntoView({ behavior: "smooth", block: "start" });
+function distanceBetween(latitudeA, longitudeA, latitudeB, longitudeB) {
+  const radians = degrees => degrees * Math.PI / 180;
+  const latitudeDelta = radians(latitudeB - latitudeA);
+  const longitudeDelta = radians(longitudeB - longitudeA);
+  const arc = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(radians(latitudeA)) * Math.cos(radians(latitudeB)) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
+}
+
+function recommendationCategory(place) {
+  const category = String(place.category || "").toLowerCase().replaceAll("_", " ");
+  if (/park|garden|nature reserve|beach|picnic|hot spring/.test(category)) return "Relax & recharge";
+  if (/zoo|aquarium|theme park/.test(category)) return "Family fun";
+  if (/museum|gallery|viewpoint|historic|attraction|artwork|fort|monument|castle|place of worship/.test(category)) return "Sightseeing";
+  return "Local discovery";
+}
+
+function formatDistance(distance) {
+  return distance < 10 ? `${distance.toFixed(1)} km away` : `${Math.round(distance)} km away`;
+}
+
+function renderNearbyPlaces(places, latitude, longitude) {
+  const withDistances = places
+    .filter(place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude))
+    .map(place => ({ ...place, distance: distanceBetween(latitude, longitude, place.latitude, place.longitude), suggestionCategory: recommendationCategory(place) }))
+    .filter(place => Number.isFinite(place.distance) && place.distance <= Number(nearbyRadius.value))
+    .filter(place => activeNearbyFilter === "all" || (
+      activeNearbyFilter === "sightseeing" && place.suggestionCategory === "Sightseeing"
+      || activeNearbyFilter === "nature" && place.suggestionCategory === "Relax & recharge"
+      || activeNearbyFilter === "family" && place.suggestionCategory === "Family fun"
+      || activeNearbyFilter === "local" && place.suggestionCategory === "Local discovery"
+    ))
+    .sort((left, right) => left.distance - right.distance);
+  const selected = [];
+  const selectedIds = new Set();
+  for (const category of ["Sightseeing", "Relax & recharge", "Family fun", "Local discovery"]) {
+    const place = withDistances.find(candidate => candidate.suggestionCategory === category);
+    if (place) { selected.push(place); selectedIds.add(place.id); }
+  }
+  for (const place of withDistances) {
+    if (selected.length >= 6) break;
+    if (!selectedIds.has(place.id)) { selected.push(place); selectedIds.add(place.id); }
+  }
+  nearbyGrid.replaceChildren();
+  if (!selected.length) {
+    const filterLabel = nearbyFilters.find(button => button.dataset.nearbyFilter === activeNearbyFilter)?.textContent || "these";
+    nearbyStatus.textContent = `No ${filterLabel.toLowerCase()} ideas found within ${nearbyRadius.value} km. Try a wider search or another category.`;
+    return 0;
+  }
+
+  for (const place of selected) {
+    const card = make("article", "nearby-card");
+    const art = make("div", "nearby-card-art");
+    art.setAttribute("aria-hidden", "true");
+    art.textContent = place.suggestionCategory === "Relax & recharge" ? "⌁" : place.suggestionCategory === "Family fun" ? "✦" : place.suggestionCategory === "Sightseeing" ? "⌖" : "◈";
+    const content = make("div", "nearby-card-content");
+    const category = make("span", "nearby-category", place.suggestionCategory);
+    const title = make("h3", "", place.name);
+    const distance = make("p", "", formatDistance(place.distance));
+    const actions = make("div", "nearby-card-actions");
+    const details = make("a", "", "Details"); details.href = `/places/${encodeURIComponent(place.id)}`;
+    const save = make("button", "", "Save place"); save.type = "button"; save.dataset.savePlace = place.id; save.dataset.placeName = place.name;
+    const share = make("button", "", "Share"); share.type = "button"; share.dataset.sharePlace = place.id; share.dataset.placeName = place.name;
+    actions.append(details, save, share);
+    content.append(category, title, distance, actions);
+    card.append(art, content);
+    nearbyGrid.append(card);
+  }
+  nearbyStatus.textContent = `${selected.length} nearby ideas within ${nearbyRadius.value} km. Distances are approximate.`;
+  window.WseDiscovery?.updateSaveButtons();
+  return selected.length;
+}
+
+async function findNearbyDestinations(latitude, longitude) {
+  const requestId = ++nearbySearchRequest;
+  const radiusKm = Number(nearbyRadius.value);
+  const roundedLatitude = Number(latitude.toFixed(3));
+  const roundedLongitude = Number(longitude.toFixed(3));
+  const wrapLongitude = value => ((value + 180) % 360 + 360) % 360 - 180;
+  const latitudeDelta = radiusKm / 110.574;
+  const longitudeDelta = radiusKm / (111.32 * Math.max(0.087, Math.cos(roundedLatitude * Math.PI / 180)));
+  const south = Math.max(-85, roundedLatitude - latitudeDelta);
+  const north = Math.min(85, roundedLatitude + latitudeDelta);
+  const west = wrapLongitude(roundedLongitude - longitudeDelta);
+  const east = wrapLongitude(roundedLongitude + longitudeDelta);
+  let attractionError;
+  let attractionSearchSucceeded = false;
+
+  try {
+    if (south >= north) throw new Error("Live attraction search is unavailable this close to the poles.");
+    const bbox = [south, west, north, east].map(value => value.toFixed(3)).join(",");
+    const response = await fetch(`/api/locations/nearby?bbox=${encodeURIComponent(bbox)}`, { credentials: "same-origin" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Nearby place search is temporarily unavailable.");
+    attractionSearchSucceeded = true;
+    if (requestId !== nearbySearchRequest) return;
+    if (Array.isArray(result.locations) && result.locations.length) {
+      const count = renderNearbyPlaces(result.locations, roundedLatitude, roundedLongitude);
+      if (count) return;
+    }
+  } catch (error) { attractionError = error; }
+
+  if (requestId !== nearbySearchRequest) return;
+  try {
+    const response = await fetch("/locations.json", { credentials: "same-origin" });
+    if (!response.ok) throw new Error("Could not load the destination catalog.");
+    const catalog = await response.json();
+    if (requestId !== nearbySearchRequest) return;
+    const nearbyCities = catalog.filter(place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude))
+      .map(place => ({ ...place, category: "Nearby town", source: "GeoNames", distance: distanceBetween(latitude, longitude, place.latitude, place.longitude) }))
+      .filter(place => place.distance <= radiusKm).sort((left, right) => left.distance - right.distance)
+      .map(place => ({ ...place, suggestionCategory: "Local discovery" }));
+    const count = renderNearbyPlaces(nearbyCities, roundedLatitude, roundedLongitude);
+    if (count && activeNearbyFilter === "all") {
+      nearbyStatus.textContent = attractionSearchSucceeded
+        ? `No mapped attractions were found nearby; showing populated places within ${radiusKm} km.`
+        : `Showing populated places within ${radiusKm} km because live attractions are unavailable.`;
+    } else if (!count) nearbyStatus.textContent = `No places found within ${radiusKm} km. Try a wider search or another category.`;
+  } catch (error) {
+    if (requestId === nearbySearchRequest) nearbyStatus.textContent = attractionError
+      ? "Nearby attractions are temporarily unavailable. Please try again or explore the global map."
+      : error.message || "Could not load nearby places. Please try again.";
+  }
+}
+
+function getCurrentDeviceLocation() {
+  if (!window.isSecureContext || !navigator.geolocation) return Promise.reject(new Error("Location access requires HTTPS and a browser that supports location."));
+  return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
+    position => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+    reject,
+    { enableHighAccuracy: false, timeout: 12000, maximumAge: 120000 }
+  ));
+}
+
+function showLocationError(status, error) {
+  status.textContent = error.code === 1
+    ? "Location access was not allowed. Enable it in browser settings or explore the global map."
+    : error.code === 3
+      ? "We could not get your location in time. Please try again."
+      : error.message || "Your location is unavailable right now. Please try again.";
+}
+
+window.getCurrentDeviceLocation = getCurrentDeviceLocation;
+
+nearbyButton?.addEventListener("click", async () => {
+  nearbyGrid.replaceChildren();
+  nearbyButton.disabled = true;
+  nearbyStatus.textContent = "Requesting your location…";
+  try {
+    nearbyLocation = await getCurrentDeviceLocation();
+    nearbyStatus.textContent = `Finding places within ${nearbyRadius.value} km…`;
+    await findNearbyDestinations(nearbyLocation.latitude, nearbyLocation.longitude);
+  } catch (error) { showLocationError(nearbyStatus, error); }
+  finally { nearbyButton.disabled = false; }
 });
 
-document.getElementById("open-map-dialog").addEventListener("click", openMapDialog);
-document.getElementById("close-map-dialog").addEventListener("click", closeMapDialog);
-mapDialog.addEventListener("click", (event) => {
-  if (event.target.matches("[data-close-map='true']")) {
-    closeMapDialog();
-  }
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !mapDialog.hidden) {
-    closeMapDialog();
-  }
-});
+for (const filter of nearbyFilters) {
+  filter.addEventListener("click", () => {
+    activeNearbyFilter = filter.dataset.nearbyFilter;
+    for (const option of nearbyFilters) {
+      const isActive = option === filter;
+      option.classList.toggle("active", isActive);
+      option.setAttribute("aria-pressed", String(isActive));
+    }
+    if (nearbyLocation) findNearbyDestinations(nearbyLocation.latitude, nearbyLocation.longitude);
+  });
+}
 
-renderAdventures(adventures);
-renderMapSummary();
-renderInsights();
-renderFallbackMap();
-refreshAccount();
+nearbyRadius?.addEventListener("change", () => { if (nearbyLocation) findNearbyDestinations(nearbyLocation.latitude, nearbyLocation.longitude); });
+document.getElementById("check-weather")?.addEventListener("click", checkLocalWeather);
+document.getElementById("featured-open-map")?.addEventListener("click", () => document.getElementById("open-map-dialog")?.click());
+document.getElementById("open-map-dialog")?.addEventListener("click", event => event.currentTarget.setAttribute("aria-expanded", "true"));
+
+renderFeaturedDestinations();
+initSlideshow();
+initializeDates();
+renderSeasonalFeature();
+configureSlides();
+renderSavedPreview();
+window.addEventListener("wse:saved-updated", renderSavedPreview);
+window.WseDiscovery?.ready.then(() => { initializeDates(); loadSeasonalCampaign(); renderSavedPreview(); resetSlideTimer(); });
