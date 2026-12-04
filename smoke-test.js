@@ -62,7 +62,7 @@ async function request(method, url, body, extra = {}) {
 
 async function main() {
   for (const route of [
-    "/", "/login.html", "/favicon.ico", "/favicon.svg", "/styles.css", "/script.js", "/map-ui.js", "/places", "/places.css", "/places.js",
+    "/", "/login.html", "/favicon.ico", "/favicon.svg", "/styles.css", "/script.js", "/destinations.js", "/discovery.js", "/discovery.css", "/seasonal-campaigns.json", "/gallery", "/gallery.js", "/saved", "/saved.js", "/map-ui.js", "/places", "/places.css", "/places.js",
     "/location.css", "/location.js", "/safe-redirect.js", "/maplibre-loader.mjs", "/locations.json",
     "/vendor/leaflet.css", "/vendor/leaflet.js", "/vendor/markercluster.css",
     "/vendor/markercluster-default.css", "/vendor/markercluster.js", "/vendor/maplibre-gl.css",

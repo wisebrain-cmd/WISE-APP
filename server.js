@@ -19,12 +19,28 @@ const {
 } = require("./agent-team");
 const { startAgentWorker } = require("./agent-worker");
 const { getConnectionStatus, listRepositoryFiles } = require("./github-integration");
-const { buildOverpassQuery, normalizeOverpassElements, parseMapBounds } = require("./map-location-service");
+const { buildOverpassQuery, normalizeOverpassElements, parseMapBounds, parseViewportBounds } = require("./map-location-service");
+const { parseRouteCoordinate, parseRouteProfiles, normalizeOsrmResponse } = require("./map-routing-service");
 const { defaults: defaultAppSettings, choices: appSettingChoices } = require("./settings-schema");
 
 const app = express();
 const appVersion = require("./package.json").version;
 const isProduction = process.env.NODE_ENV === "production";
+const mapTileUrl = process.env.MAP_TILE_URL || "https://tile.openstreetmap.de/{z}/{x}/{y}.png";
+const mapTileOrigin = (() => {
+  try {
+    const template = mapTileUrl.replace(/\{[^}]+\}/g, "0");
+    const url = new URL(template);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error();
+    return url.origin;
+  } catch {
+    throw new Error("MAP_TILE_URL must be an HTTPS URL template without credentials, query parameters or fragments.");
+  }
+})();
+const mapTileAttribution = process.env.MAP_TILE_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>';
+const routingApiUrl = process.env.ROUTING_API_URL || (isProduction ? "" : "https://router.project-osrm.org");
+const routeProfiles = parseRouteProfiles(process.env.ROUTING_PROFILES || "driving=driving");
+const geocoderSearchUrl = process.env.GEOCODER_SEARCH_URL || "";
 const sessionSecret = process.env.SESSION_SECRET;
 
 if (!sessionSecret || sessionSecret.length < 32) {
@@ -73,8 +89,8 @@ app.disable("x-powered-by");
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
-      "img-src": ["'self'", "data:", "https://tile.openstreetmap.de", "https://server.arcgisonline.com", "https://images.unsplash.com", "https://upload.wikimedia.org", "https://thumb.wikimedia.org"],
-      "connect-src": ["'self'", "https://tile.openstreetmap.de", "https://server.arcgisonline.com"],
+      "img-src": ["'self'", "data:", mapTileOrigin, "https://server.arcgisonline.com", "https://images.unsplash.com", "https://upload.wikimedia.org", "https://thumb.wikimedia.org"],
+      "connect-src": ["'self'", mapTileOrigin, "https://server.arcgisonline.com"],
       "worker-src": ["'self'", "blob:"]
     }
   }
@@ -411,7 +427,7 @@ function validateAppSettingsPatch(input) {
         return `${key} must be between 0 and 100.`;
       }
       if (typeof defaultAppSettings[section][key] === "string" && !allowed
-        && (typeof value !== "string" || value.length > (key.endsWith("Location") || key === "customPlaces" ? 2000 : 200))) {
+        && (typeof value !== "string" || value.length > (key === "favorites" ? 4000 : key.endsWith("Location") || key === "customPlaces" ? 2000 : 200))) {
         return `${key} must be valid text within the allowed length.`;
       }
     }
@@ -564,6 +580,11 @@ const publicFiles = {
   "/styles.css": "styles.css",
   "/script.js": "script.js",
   "/preferences.js": "preferences.js",
+  "/destinations.js": "destinations.js",
+  "/discovery.js": "discovery.js",
+  "/discovery.css": "discovery.css",
+  "/gallery.js": "gallery.js",
+  "/saved.js": "saved.js",
   "/settings.css": "settings.css",
   "/settings.js": "settings.js",
   "/settings-schema.js": "settings-schema.js",
@@ -580,6 +601,7 @@ const publicFiles = {
   "/location.js": "location.js",
   "/maplibre-loader.mjs": "maplibre-loader.mjs",
   "/locations.json": "locations.json",
+  "/seasonal-campaigns.json": "seasonal-campaigns.json",
   "/login.html": "login.html",
   "/email-confirmation.html": "email-confirmation.html",
   "/password-reset.html": "password-reset.html",
@@ -607,14 +629,18 @@ for (const [route, [packageName, file]] of Object.entries(vendorFiles)) {
   }));
 }
 app.get("/agents", requireLogin, (req, res) => res.sendFile("agents.html", { root: __dirname }));
+app.get("/map", (req, res) => res.sendFile("map.html", { root: __dirname }));
 app.get("/dashboard", requirePageLogin, (req, res) => res.sendFile("dashboard.html", { root: __dirname }));
 app.get("/notifications", requirePageLogin, (req, res) => res.sendFile("notifications.html", { root: __dirname }));
 app.get("/admin", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("admin.html", { root: __dirname }));
 app.get("/admin/agents", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("agent-control.html", { root: __dirname }));
+app.get("/admin/map-locations", requirePageLogin, requireAdminPage, (req, res) => res.sendFile("map-admin.html", { root: __dirname }));
 app.get("/settings", (req, res) => {
   if (!req.session.userId) return res.redirect("/login.html?next=%2Fsettings");
   res.sendFile("settings.html", { root: __dirname });
 });
+app.get("/gallery", (req, res) => res.sendFile("gallery.html", { root: __dirname }));
+app.get("/saved", (req, res) => res.sendFile("saved.html", { root: __dirname }));
 app.get("/places", (req, res) => res.sendFile("places.html", { root: __dirname }));
 app.get("/places/:locationId", (req, res) => {
   if (!locationIdPattern.test(req.params.locationId)) return res.status(404).send("Place not found.");
@@ -648,16 +674,206 @@ const reviewLimiter = createRateLimiter("review", {
 
 const nearbyLocationsCache = new Map();
 const osmPlaceCache = new Map();
+const mapSearchCache = new Map();
+const geocoderCache = new Map();
 const weatherCache = new Map();
 const photoSearchCache = new Map();
-const locationIdPattern = /^(?:geonames-\d+|osm-(?:node|way|relation)-\d+)$/;
+const locationIdPattern = /^(?:geonames-\d+|osm-(?:node|way|relation)-\d+|wse-[0-9a-f-]{36})$/;
 const overpassUrl = process.env.OVERPASS_API_URL || "https://overpass-api.de/api/interpreter";
+const mapCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, "locations.json"), "utf8"));
+const mapCategories = new Set(["attractions", "beaches", "hotels", "restaurants", "historical", "nature", "museums", "shopping", "entertainment", "transport", "events"]);
+let lastGeocoderRequestAt = 0;
+let geocoderQueue = Promise.resolve();
+
+function parseJsonArray(value) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed.filter(item => typeof item === "string") : [];
+  } catch { return []; }
+}
+
+function mapLocationFromRow(row, includeImage = false) {
+  return {
+    id: row.id,
+    name: row.name,
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    category: row.category,
+    address: row.address || "",
+    description: row.description || "",
+    image: includeImage ? row.imageData || null : null,
+    hasImage: Boolean(row.hasImage || row.imageData),
+    website: row.website || "",
+    openingHours: row.openingHours || "",
+    price: row.price || "",
+    region: row.region || "",
+    tags: parseJsonArray(row.tagsJson),
+    amenities: parseJsonArray(row.amenitiesJson),
+    accessibility: parseJsonArray(row.accessibilityJson),
+    featured: Boolean(row.featured),
+    seasonal: Boolean(row.seasonal),
+    active: row.isActive === undefined ? true : Boolean(row.isActive),
+    source: "WSE Adventures"
+  };
+}
+
+function cleanPlaceText(value, maximum = 1000) {
+  return typeof value === "string" ? value.trim().replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, maximum) : "";
+}
+
+function mapSearchScore(place, query) {
+  const name = String(place.name || "").toLocaleLowerCase();
+  const haystack = `${name} ${place.countryCode || ""} ${place.country || ""} ${place.category || ""} ${place.address || ""}`.toLocaleLowerCase();
+  if (name === query) return 0;
+  if (name.startsWith(query)) return 1;
+  if (haystack.includes(query)) return 2;
+  return Number.POSITIVE_INFINITY;
+}
+
+function mapBoundsInclude(place, boxes) {
+  return boxes.some(([south, west, north, east]) => place.latitude >= south && place.latitude <= north
+    && place.longitude >= west && place.longitude <= east);
+}
+
+function validExternalUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch { return ""; }
+}
+
+function mapPlacePayload(input, { imageOptional = true } = {}) {
+  const body = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const name = cleanPlaceText(body.name, 160);
+  const category = cleanPlaceText(body.category, 40).toLocaleLowerCase();
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  if (name.length < 2 || !mapCategories.has(category)
+    || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
+    || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    const error = new Error("Enter a name, supported category, and valid latitude and longitude.");
+    error.statusCode = 400;
+    throw error;
+  }
+  const arrays = {};
+  for (const key of ["tags", "amenities", "accessibility"]) {
+    const values = Array.isArray(body[key]) ? body[key] : [];
+    if (values.length > 20 || values.some(value => typeof value !== "string" || value.length > 80)) {
+      const error = new Error(`${key} must contain up to 20 short text values.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    arrays[key] = [...new Set(values.map(value => cleanPlaceText(value, 80)).filter(Boolean))];
+  }
+  let imageData = null;
+  if (typeof body.imageData === "string" && body.imageData) {
+    imageData = validateProfileImage(body.imageData);
+    if (!imageData) {
+      const error = new Error("Choose a valid PNG, JPEG or WebP image under 256 KB.");
+      error.statusCode = 400;
+      throw error;
+    }
+  } else if (!imageOptional) {
+    const error = new Error("Choose a place image.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return {
+    name,
+    latitude,
+    longitude,
+    category,
+    address: cleanPlaceText(body.address, 240),
+    description: cleanPlaceText(body.description, 1500),
+    imageData,
+    website: validExternalUrl(cleanPlaceText(body.website, 300)),
+    openingHours: cleanPlaceText(body.openingHours, 200),
+    price: cleanPlaceText(body.price, 120),
+    region: cleanPlaceText(body.region, 120),
+    tagsJson: JSON.stringify(arrays.tags),
+    amenitiesJson: JSON.stringify(arrays.amenities),
+    accessibilityJson: JSON.stringify(arrays.accessibility),
+    featured: body.featured === true ? 1 : 0,
+    seasonal: body.seasonal === true ? 1 : 0,
+    active: body.active === true ? 1 : body.active === false ? 0 : null,
+    clearImage: body.clearImage === true
+  };
+}
+
+async function geocodeMapQuery(query) {
+  if (!geocoderSearchUrl) return [];
+  const key = query.toLocaleLowerCase();
+  const cached = geocoderCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.results;
+  const run = geocoderQueue.catch(() => {}).then(async () => {
+    const waitMs = Math.max(0, 1000 - (Date.now() - lastGeocoderRequestAt));
+    if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    lastGeocoderRequestAt = Date.now();
+    const url = new URL(geocoderSearchUrl);
+    url.searchParams.set("q", query);
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("addressdetails", "1");
+    url.searchParams.set("limit", "8");
+    const response = await fetch(url, {
+      headers: { "User-Agent": "WSE-Adventures/1.0 (+https://wiseadventures.example/maps)" },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error("Global place search is temporarily unavailable.");
+    const payload = await response.json();
+    if (!Array.isArray(payload)) throw new Error("Global place search returned invalid results.");
+    const results = payload.slice(0, 8).flatMap(place => {
+      const osmType = { node: "node", way: "way", relation: "relation" }[String(place.osm_type || "").toLowerCase()];
+      const osmId = Number(place.osm_id);
+      const latitude = Number(place.lat);
+      const longitude = Number(place.lon);
+      if (!osmType || !Number.isSafeInteger(osmId) || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+        || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
+      return [{
+        id: `osm-${osmType}-${osmId}`,
+        name: cleanPlaceText(place.name || place.display_name, 160),
+        category: cleanPlaceText(place.type || place.class || "place", 80).replaceAll("_", " "),
+        address: cleanPlaceText(place.display_name, 300),
+        latitude,
+        longitude,
+        source: "OpenStreetMap"
+      }];
+    });
+    geocoderCache.set(key, { results, expiresAt: Date.now() + 10 * 60 * 1000 });
+    if (geocoderCache.size > 200) geocoderCache.delete(geocoderCache.keys().next().value);
+    return results;
+  });
+  geocoderQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
 const photoUploadLimiter = createRateLimiter("photo-upload", {
   windowMs: 15 * 60 * 1000,
   limit: 8,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many place photo updates. Please wait before trying again." }
+});
+const mapSearchLimiter = createRateLimiter("map-search", {
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Map search is being requested too often. Please wait and try again." }
+});
+const mapRouteLimiter = createRateLimiter("map-route", {
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Directions are being requested too often. Please wait and try again." }
+});
+const adminMapLimiter = createRateLimiter("admin-map", {
+  windowMs: 15 * 60 * 1000,
+  limit: 80,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Map location administration is being requested too often." }
 });
 const photoSearchLimiter = createRateLimiter("photo-search", {
   windowMs: 15 * 60 * 1000,
@@ -715,6 +931,276 @@ app.get("/api/locations/nearby", mapDataLimiter, async (req, res) => {
     });
   } finally {
     clearTimeout(timeout);
+  }
+});
+
+app.get("/api/map/config", (req, res) => {
+  const routeModes = routingApiUrl ? [...routeProfiles.keys()] : [];
+  const defaultLatitude = Number(process.env.MAP_DEFAULT_LATITUDE);
+  const defaultLongitude = Number(process.env.MAP_DEFAULT_LONGITUDE);
+  const defaultZoom = Number(process.env.MAP_DEFAULT_ZOOM);
+  res.set("Cache-Control", "public, max-age=300");
+  res.json({
+    defaultView: {
+      latitude: Number.isFinite(defaultLatitude) && Math.abs(defaultLatitude) <= 85 ? defaultLatitude : 20,
+      longitude: Number.isFinite(defaultLongitude) && Math.abs(defaultLongitude) <= 180 ? defaultLongitude : 0,
+      zoom: Number.isFinite(defaultZoom) ? Math.min(8, Math.max(2, defaultZoom)) : 2
+    },
+    tileUrl: mapTileUrl,
+    tileAttribution: mapTileAttribution,
+    routeModes,
+    geocoderAvailable: Boolean(geocoderSearchUrl),
+    trafficAvailable: false,
+    transitAvailable: false,
+    streetLevelAvailable: false,
+    eventsAvailable: false
+  });
+});
+
+app.get("/api/map/locations", mapDataLimiter, async (req, res) => {
+  let boxes;
+  try { boxes = parseViewportBounds(req.query.bbox); }
+  catch (error) { return res.status(error.statusCode || 400).json({ error: error.message }); }
+  try {
+    const cities = mapCatalog.filter(place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude)
+      && mapBoundsInclude(place, boxes)).map(place => ({ ...place, category: "city", source: "GeoNames" }));
+    const clauses = boxes.map(() => "(latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?)");
+    const boundsValues = boxes.flatMap(([south, west, north, east]) => [south, north, west, east]);
+    const managedRows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE is_active = 1 AND (${clauses.join(" OR ")}) ORDER BY featured DESC, name LIMIT 500`, boundsValues);
+    const managed = managedRows.map(row => mapLocationFromRow(row))
+      .filter(place => mapBoundsInclude(place, boxes));
+    const locations = [...managed, ...cities]
+      .sort((left, right) => Number(Boolean(right.featured)) - Number(Boolean(left.featured))
+        || Number(right.population || 0) - Number(left.population || 0))
+      .slice(0, 500);
+    res.set("Cache-Control", "public, max-age=120");
+    res.json({ locations, source: "GeoNames and WSE Adventures", total: locations.length });
+  } catch (error) {
+    console.error("Map viewport locations error:", error.message);
+    res.status(500).json({ error: "Could not load destination markers for this area." });
+  }
+});
+
+app.get("/api/map/locations/:locationId", mapDataLimiter, async (req, res) => {
+  if (!/^wse-[0-9a-f-]{36}$/.test(req.params.locationId)) return res.status(404).json({ error: "Destination not found." });
+  try {
+    const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE id = ? AND is_active = 1`, [req.params.locationId]);
+    if (!row) return res.status(404).json({ error: "Destination not found." });
+    res.set("Cache-Control", "public, max-age=120");
+    res.json({ place: mapLocationFromRow(row, true) });
+  } catch (error) {
+    console.error("Managed map location lookup error:", error.message);
+    res.status(500).json({ error: "Could not load this destination." });
+  }
+});
+
+app.get("/api/map/managed", mapDataLimiter, async (req, res) => {
+  const requestedLimit = Number.parseInt(req.query.limit, 10);
+  const requestedOffset = Number.parseInt(req.query.offset, 10);
+  const limit = Number.isFinite(requestedLimit) ? Math.min(200, Math.max(1, requestedLimit)) : 100;
+  const offset = Number.isFinite(requestedOffset) ? Math.max(0, requestedOffset) : 0;
+  try {
+    const totalRow = await dbGet("SELECT COUNT(*) AS total FROM map_locations WHERE is_active = 1");
+    const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE is_active = 1 ORDER BY featured DESC, name LIMIT ? OFFSET ?`, [limit, offset]);
+    res.set("Cache-Control", "public, max-age=60");
+    res.json({ locations: rows.map(row => mapLocationFromRow(row)), total: Number(totalRow?.total || 0), limit, offset });
+  } catch (error) {
+    console.error("Managed destination directory error:", error.message);
+    res.status(500).json({ error: "Could not load WSE Adventures destinations." });
+  }
+});
+
+app.get("/api/map/suggestions", mapSearchLimiter, async (req, res) => {
+  const query = cleanPlaceText(req.query.q, 120).toLocaleLowerCase();
+  if (query.length < 2) return res.json({ results: [] });
+  try {
+    const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+    const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE is_active = 1 AND (LOWER(name) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?)
+        OR LOWER(address) LIKE LOWER(?) OR LOWER(region) LIKE LOWER(?)) ORDER BY featured DESC, name LIMIT 100`,
+    [pattern, pattern, pattern, pattern]);
+    const local = [
+      ...mapCatalog.map(place => ({ ...place, category: "city", source: "GeoNames" })),
+      ...rows.map(row => mapLocationFromRow(row))
+    ].map(place => ({ place, score: mapSearchScore(place, query) }))
+      .filter(item => Number.isFinite(item.score))
+      .sort((left, right) => left.score - right.score || Number(right.place.population || right.place.featured || 0) - Number(left.place.population || left.place.featured || 0))
+      .slice(0, 8).map(item => item.place);
+    res.set("Cache-Control", "private, max-age=30");
+    res.json({ results: local, source: "WSE Adventures catalog" });
+  } catch (error) {
+    console.error("Map search suggestion error:", error.message);
+    res.status(500).json({ error: "Map search suggestions are temporarily unavailable." });
+  }
+});
+
+app.get("/api/map/search", mapSearchLimiter, async (req, res) => {
+  const query = cleanPlaceText(req.query.q, 120);
+  if (query.length < 2) return res.status(400).json({ error: "Enter at least two characters to search." });
+  const cacheKey = query.toLocaleLowerCase();
+  const cached = mapSearchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return res.json(cached.payload);
+  try {
+    const pattern = `%${cacheKey.replace(/[\\%_]/g, "\\$&")}%`;
+    const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE is_active = 1 AND (LOWER(name) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?)
+        OR LOWER(address) LIKE LOWER(?) OR LOWER(region) LIKE LOWER(?)) ORDER BY featured DESC, name LIMIT 100`,
+    [pattern, pattern, pattern, pattern]);
+    const local = [
+      ...mapCatalog.map(place => ({ ...place, category: "city", source: "GeoNames" })),
+      ...rows.map(row => mapLocationFromRow(row))
+    ].map(place => ({ place, score: mapSearchScore(place, cacheKey) }))
+      .filter(item => Number.isFinite(item.score))
+      .sort((left, right) => left.score - right.score || Number(right.place.population || right.place.featured || 0) - Number(left.place.population || left.place.featured || 0))
+      .slice(0, 8).map(item => item.place);
+    let results = local;
+    let source = "WSE Adventures catalog";
+    if (geocoderSearchUrl && local.length < 8) {
+      const external = await geocodeMapQuery(query);
+      const seen = new Set(local.map(place => place.id));
+      results = [...local, ...external.filter(place => !seen.has(place.id))].slice(0, 12);
+      source = "WSE Adventures and OpenStreetMap";
+    }
+    const payload = {
+      results,
+      source,
+      message: results.length ? "" : geocoderSearchUrl
+        ? "No places match this search. Try another name or location."
+        : "No catalog match. Global place search requires a configured geocoding service."
+    };
+    mapSearchCache.set(cacheKey, { payload, expiresAt: Date.now() + 60 * 1000 });
+    if (mapSearchCache.size > 300) mapSearchCache.delete(mapSearchCache.keys().next().value);
+    res.set("Cache-Control", "private, max-age=30");
+    res.json(payload);
+  } catch (error) {
+    console.error("Map destination search error:", error.message);
+    res.status(503).json({ error: error.message || "Map search is temporarily unavailable." });
+  }
+});
+
+app.post("/api/map/routes", mapRouteLimiter, async (req, res) => {
+  const mode = cleanPlaceText(req.body?.mode, 20).toLocaleLowerCase();
+  const profile = routeProfiles.get(mode);
+  if (!profile) return res.status(400).json({ error: "This travel mode is not supported by the configured routing service." });
+  if (!routingApiUrl) return res.status(503).json({ error: "Directions are unavailable until an OSRM-compatible routing service is configured." });
+  let start;
+  let destination;
+  try {
+    start = parseRouteCoordinate(req.body?.start, "Starting point");
+    destination = parseRouteCoordinate(req.body?.destination, "Destination");
+  } catch (error) { return res.status(error.statusCode || 400).json({ error: error.message }); }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const base = new URL(routingApiUrl);
+    if (!["https:", "http:"].includes(base.protocol) || base.username || base.password) {
+      return res.status(503).json({ error: "The routing service configuration is invalid." });
+    }
+    const routePath = `${base.pathname.replace(/\/$/, "")}/route/v1/${encodeURIComponent(profile)}/${start.longitude},${start.latitude};${destination.longitude},${destination.latitude}`;
+    const url = new URL(routePath, base.origin);
+    url.searchParams.set("alternatives", "3");
+    url.searchParams.set("steps", "true");
+    url.searchParams.set("overview", "full");
+    url.searchParams.set("geometries", "geojson");
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("The routing service is temporarily unavailable.");
+    const routes = normalizeOsrmResponse(await response.json());
+    res.set("Cache-Control", "no-store");
+    res.json({ routes, mode });
+  } catch (error) {
+    const timedOut = error.name === "AbortError";
+    const status = timedOut ? 504 : error.statusCode || 502;
+    res.status(status).json({ error: timedOut ? "Route calculation timed out. Try again." : error.message || "Could not calculate this route." });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
+app.get("/api/admin/map-locations", requireLogin, requireAdmin, adminMapLimiter, async (req, res) => {
+  try {
+    const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations ORDER BY is_active DESC, featured DESC, name LIMIT 1000`);
+    res.set("Cache-Control", "no-store");
+    res.json({ locations: rows.map(row => mapLocationFromRow(row, true)), categories: [...mapCategories] });
+  } catch (error) {
+    console.error("Admin map locations load error:", error.message);
+    res.status(500).json({ error: "Could not load managed map locations." });
+  }
+});
+
+app.post("/api/admin/map-locations", requireLogin, requireAdmin, requireCsrf, adminMapLimiter, async (req, res) => {
+  try {
+    const place = mapPlacePayload(req.body, { imageOptional: true });
+    const id = `wse-${crypto.randomUUID()}`;
+    await dbRun(`INSERT INTO map_locations (id, name, latitude, longitude, category, address, description,
+      image_data, website, opening_hours, price, region, tags_json, amenities_json, accessibility_json,
+      featured, seasonal, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+      id, place.name, place.latitude, place.longitude, place.category, place.address, place.description,
+      place.imageData, place.website, place.openingHours, place.price, place.region, place.tagsJson,
+      place.amenitiesJson, place.accessibilityJson, place.featured, place.seasonal, 1
+    ]);
+    const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE id = ?`, [id]);
+    res.status(201).json({ place: mapLocationFromRow(row, true) });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message || "Could not create this destination." });
+  }
+});
+
+app.put("/api/admin/map-locations/:locationId", requireLogin, requireAdmin, requireCsrf, adminMapLimiter, async (req, res) => {
+  const id = req.params.locationId;
+  if (!/^wse-[0-9a-f-]{36}$/.test(id)) return res.status(404).json({ error: "Destination not found." });
+  try {
+    const place = mapPlacePayload(req.body, { imageOptional: true });
+    const imageProvided = typeof req.body?.imageData === "string" && req.body.imageData.length > 0;
+    const existing = await dbGet("SELECT id FROM map_locations WHERE id = ?", [id]);
+    if (!existing) return res.status(404).json({ error: "Destination not found." });
+    await dbRun(`UPDATE map_locations SET name = ?, latitude = ?, longitude = ?, category = ?, address = ?, description = ?,
+      image_data = CASE WHEN ? = 1 THEN NULL WHEN ? = 1 THEN ? ELSE image_data END,
+      website = ?, opening_hours = ?, price = ?, region = ?, tags_json = ?, amenities_json = ?, accessibility_json = ?,
+      featured = ?, seasonal = ?, is_active = COALESCE(?, is_active), updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [
+      place.name, place.latitude, place.longitude, place.category, place.address, place.description,
+      Number(place.clearImage), Number(imageProvided), place.imageData, place.website, place.openingHours, place.price,
+      place.region, place.tagsJson, place.amenitiesJson, place.accessibilityJson, place.featured, place.seasonal,
+      place.active, id
+    ]);
+    const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
+      image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      FROM map_locations WHERE id = ?`, [id]);
+    res.json({ place: mapLocationFromRow(row, true) });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message || "Could not update this destination." });
+  }
+});
+
+app.delete("/api/admin/map-locations/:locationId", requireLogin, requireAdmin, requireCsrf, adminMapLimiter, async (req, res) => {
+  const id = req.params.locationId;
+  if (!/^wse-[0-9a-f-]{36}$/.test(id)) return res.status(404).json({ error: "Destination not found." });
+  try {
+    const result = await dbRun("UPDATE map_locations SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
+    if (!result.changes) return res.status(404).json({ error: "Destination not found." });
+    res.json({ deleted: true });
+  } catch (error) {
+    console.error("Admin map location removal error:", error.message);
+    res.status(500).json({ error: "Could not remove this destination." });
   }
 });
 

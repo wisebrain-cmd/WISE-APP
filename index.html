@@ -3,109 +3,163 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Explore bite-sized micro-adventures at your own pace.">
-  <title>WSE Adventures</title>
+  <meta name="description" content="Discover destinations, find places near you, and plan your next adventure with WSE Adventures.">
+  <meta name="theme-color" content="#f1f4ee">
+  <title>WSE Adventures | Find your next place to go</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/vendor/markercluster.css">
-  <link rel="stylesheet" href="/vendor/markercluster-default.css">
-  <link rel="stylesheet" href="/vendor/maplibre-gl.css">
   <link rel="stylesheet" href="/platform.css">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/discovery.css">
 </head>
-<body>
+<body data-page="home">
   <header class="site-header">
-    <nav class="site-nav" aria-label="Main navigation">
-      <a class="nav-title" href="/">WSE Adventures</a>
-      <a class="nav-link places-nav-link" href="/places">Browse places</a>
+    <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+      <a class="nav-title" href="/" aria-label="WSE Adventures home"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="m15.5 8.5-2.3 4.7-4.7 2.3 2.3-4.7z"></path></svg></span><span>WSE Adventures</span></a>
+      <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Explore</button>
+      <div class="primary-nav" id="primary-nav">
+        <button class="nav-action" id="open-map-dialog" type="button" aria-label="Open the interactive destination map" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</button>
+        <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5M10.5 7v7M7 10.5h7"></path></svg>Locations</a>
+        <a href="/gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg>Gallery</a>
+        <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+        <a href="/agents" id="desktop-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>AI planner</a>
+        <a href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.4l-.1.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.6-1.1 1.7 1.7 0 0 0-1.4.8l-.1.2-3-1.7.1-.2a1.7 1.7 0 0 0-.4-1.8l-.1-.1v-3.4l.2-.1a1.7 1.7 0 0 0 1.1-1.6 1.7 1.7 0 0 0-.8-1.4l-.2-.1 1.7-3 .2.1a1.7 1.7 0 0 0 1.8-.4l.1-.1h3.4l.1.2a1.7 1.7 0 0 0 1.6 1.1 1.7 1.7 0 0 0 1.4-.8l.1-.2 3 1.7-.1.2a1.7 1.7 0 0 0 .4 1.8l.1.1v3.4z"></path></svg>Settings</a>
+      </div>
       <div class="account-actions" id="account-actions">
-        <a class="nav-link" href="/login.html">Sign in</a>
-        <a class="nav-cta" href="/login.html?mode=register">Create account</a>
+        <a class="login-action" href="/login.html">Sign in</a>
         <span id="notification-control"></span>
       </div>
     </nav>
   </header>
-  <main class="hero" aria-labelledby="hero-title">
-    <div class="hero-card">
-      <p class="hero-kicker">Quick micro-adventures await</p>
-      <h1 id="hero-title">Centered on the maker.</h1>
-      <p class="hero-body">Explore bite-sized escapes built around your curiosity, your pace, and the moment you have.</p>
-      <button class="hero-map" id="open-map-dialog" type="button" aria-label="Open interactive map of more than 3,000 global destinations">
-        <span>Explore 3,000+ destinations</span>
-        <span class="map-option map-option-left" aria-hidden="true">⋯</span>
-        <span class="map-option map-option-right" aria-hidden="true">⊕</span>
-      </button>
-      <div class="hero-actions">
-        <button class="hero-button" id="next-adventure" type="button">Next adventure</button>
-      </div>
-      <p class="hero-hint" id="hero-hint" aria-live="polite">A small adventure can change your day.</p>
+
+  <main class="home-shell">
+    <div class="home-date-row">
+      <div class="date-block"><strong id="today-weekday"></strong><span id="today-date"></span></div>
+      <div class="date-planner"><span class="date-planner-label">Plan for a day</span><div class="day-selector" id="home-day-selector" role="group" aria-label="Choose a day for your travel plan"></div></div>
     </div>
+
+    <section class="home-search-area" aria-label="Search destinations">
+      <form class="home-search-form" id="site-search-form" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+        <label class="visually-hidden" for="site-search">Search cities and places</label>
+        <input id="site-search" type="search" autocomplete="off" placeholder="Where do you want to go? Try a city, beach, or landmark" aria-controls="search-suggestions" aria-expanded="false">
+        <button class="search-clear" id="clear-search" type="button" aria-label="Clear search" hidden>×</button>
+        <button class="search-submit" type="submit">Search</button>
+      </form>
+      <div class="search-suggestions" id="search-suggestions" role="listbox" aria-label="Search suggestions" hidden></div>
+    </section>
+
+    <section class="home-hero" aria-label="Featured destination" aria-roledescription="carousel">
+      <img class="hero-image" id="hero-image" alt="" fetchpriority="high">
+      <div class="hero-copy" aria-live="polite" aria-atomic="true">
+        <p class="hero-kicker" id="hero-kicker">Find a place that stays with you</p>
+        <h1 id="hero-title">A new view is closer than you think.</h1>
+        <p id="hero-description">Follow a little curiosity. The next place could change the shape of your day.</p>
+        <div class="hero-meta"><span id="hero-country"></span><span id="hero-category"></span></div>
+        <div class="hero-actions">
+          <a class="hero-view-link" id="hero-view-link" href="/places">View destination</a>
+          <button class="hero-save-button" id="hero-save-button" type="button" data-save-place>Save place</button>
+        </div>
+      </div>
+      <span class="hero-count" id="hero-count" aria-hidden="true"></span>
+      <div class="hero-controls" aria-label="Slideshow controls">
+        <button class="hero-arrow" id="hero-previous" type="button" aria-label="Previous destination">‹</button>
+        <div class="hero-dots" id="hero-dots"></div>
+        <button class="hero-arrow" id="hero-next" type="button" aria-label="Next destination">›</button>
+      </div>
+    </section>
+
+    <nav class="quick-links" aria-label="Explore WSE Adventures">
+      <a class="quick-link" href="/?map=1" data-map-link><span class="quick-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg></span><span><strong>Explore the map</strong><small>See places around the world</small></span></a>
+      <a class="quick-link" href="/places"><span class="quick-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5M10.5 7v7M7 10.5h7"></path></svg></span><span><strong>Browse locations</strong><small>Search the full directory</small></span></a>
+      <a class="quick-link" href="/gallery"><span class="quick-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg></span><span><strong>Open the gallery</strong><small>Get a feel for the place</small></span></a>
+      <a class="quick-link" href="/saved"><span class="quick-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg></span><span><strong>Saved places</strong><small>Keep a list for later</small></span></a>
+    </nav>
+
+    <section class="home-section" id="seasonal-section" aria-labelledby="seasonal-title">
+      <div class="seasonal-feature">
+        <div class="seasonal-copy">
+          <p class="section-kicker" id="seasonal-label">A little inspiration for the season</p>
+          <h2 id="seasonal-title">Make space for a change of scene.</h2>
+          <p id="seasonal-description">A new place can turn an ordinary day into a story worth keeping.</p>
+          <a class="seasonal-action" id="seasonal-link" href="/places">Explore this collection</a>
+        </div>
+        <a class="seasonal-image-link" id="seasonal-image-link" href="/places" aria-label="Explore seasonal destination">
+          <img class="seasonal-image" id="seasonal-image" alt="" loading="lazy" decoding="async">
+        </a>
+      </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="featured-title">
+      <div class="section-heading">
+        <div><p class="section-kicker">Worth the journey</p><h2 id="featured-title">Popular places to begin</h2><p>Explore a hand-picked set of cities from the WSE destination catalog.</p></div>
+        <a class="section-link" href="/places">Browse all locations <span aria-hidden="true">›</span></a>
+      </div>
+      <div class="destination-grid" id="featured-grid"></div>
+    </section>
+
+    <section class="home-section saved-preview" id="saved-preview" aria-labelledby="saved-preview-title" hidden>
+      <div class="section-heading"><div><p class="section-kicker">Keep your ideas close</p><h2 id="saved-preview-title">Your saved places</h2></div><a class="section-link" href="/saved">View saved places</a></div>
+      <div class="destination-grid" id="saved-preview-grid"></div>
+    </section>
+
+    <section class="nearby-section" aria-labelledby="nearby-title">
+      <div class="nearby-intro">
+        <div><p class="section-kicker">A little closer to home</p><h2 id="nearby-title">Find a nearby escape</h2><p>Discover mapped sights and populated places around you. Location is only requested when you choose to search, and coordinates are not saved.</p></div>
+        <button class="location-button" id="find-nearby" type="button"><span aria-hidden="true">⌖</span> Find places near me</button>
+      </div>
+      <div class="suggestion-controls" aria-label="Nearby suggestion preferences">
+        <div class="suggestion-filters" role="group" aria-label="Filter nearby suggestions">
+          <button type="button" class="suggestion-filter active" data-nearby-filter="all" aria-pressed="true">All ideas</button>
+          <button type="button" class="suggestion-filter" data-nearby-filter="sightseeing" aria-pressed="false">Sightseeing</button>
+          <button type="button" class="suggestion-filter" data-nearby-filter="nature" aria-pressed="false">Nature &amp; relax</button>
+          <button type="button" class="suggestion-filter" data-nearby-filter="family" aria-pressed="false">Family fun</button>
+          <button type="button" class="suggestion-filter" data-nearby-filter="local" aria-pressed="false">Nearby towns</button>
+        </div>
+        <label class="suggestion-radius" for="nearby-radius">Within <select id="nearby-radius"><option value="5">5 km</option><option value="15" selected>15 km</option><option value="30">30 km</option><option value="50">50 km</option></select></label>
+      </div>
+      <p class="nearby-status" id="nearby-status" role="status" aria-live="polite">Choose “Find places near me” to get nearby suggestions.</p>
+      <div class="nearby-grid" id="nearby-grid"></div>
+    </section>
+
+    <section class="date-weather-panel" aria-label="Trip planning and local weather">
+      <div class="day-planner-card">
+        <p class="section-kicker">Make a plan</p><h2>Choose a day to explore</h2>
+        <p class="trip-date-label" id="trip-date-label">Choose a date for your travel research.</p>
+        <div class="day-selector" id="trip-day-selector" role="group" aria-label="Choose a date for a travel plan"></div>
+        <a class="planner-link" id="trip-planner-link" href="/agents">Plan with the AI team</a>
+      </div>
+      <div class="weather-card">
+        <span class="weather-symbol" aria-hidden="true">☀</span>
+        <div class="weather-card-content"><p class="section-kicker">Travel conditions</p><h2>Local weather</h2>
+          <p>Check current conditions near you when you are ready.</p>
+          <button class="weather-button" id="check-weather" type="button">Check local weather</button>
+          <p class="weather-status" id="weather-status" role="status" aria-live="polite">Your location is only used for this request.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ai-planner" aria-labelledby="ai-planner-title">
+      <div><h2 id="ai-planner-title">A good trip starts with a question.</h2><p>Ask WSE's AI team to research destinations, compare options, or sketch out a trip. Planning opens in the existing AI workspace.</p></div>
+      <a class="ai-planner-link" id="ai-planner-link" href="/agents">Get help planning</a>
+    </section>
   </main>
-  <section class="discover-section" aria-labelledby="featured-title">
-    <div class="discover-heading">
-      <div>
-        <p class="section-kicker">A world of wonder</p>
-        <h2 id="featured-title">Places worth the detour</h2>
-        <p>From slow mornings by the sea to storied streets and mountain air, find a place that fits your kind of escape.</p>
-      </div>
-      <button class="text-map-link" id="featured-open-map" type="button">Explore the world map <span aria-hidden="true">↗</span></button>
-    </div>
-    <div class="featured-grid" id="featured-grid"></div>
-  </section>
-  <section class="nearby-section" aria-labelledby="nearby-title">
-    <div class="nearby-intro">
-      <div>
-        <p class="section-kicker">A little closer to home</p>
-        <h2 id="nearby-title">Find your next nearby escape</h2>
-        <p>Discover local sights, peaceful parks, gardens, and more based on where you are.</p>
-        <p class="location-privacy">Your location is requested only when you choose to search. It is used to find nearby places and is not saved.</p>
-      </div>
-      <button class="location-button" id="find-nearby" type="button">
-        <span aria-hidden="true">◎</span> Find places near me
-      </button>
-    </div>
-    <div class="suggestion-controls" aria-label="Nearby suggestion preferences">
-      <div class="suggestion-filters" role="group" aria-label="Filter nearby suggestions">
-        <button type="button" class="suggestion-filter active" data-nearby-filter="all" aria-pressed="true">All ideas</button>
-        <button type="button" class="suggestion-filter" data-nearby-filter="sightseeing" aria-pressed="false">Sightseeing</button>
-        <button type="button" class="suggestion-filter" data-nearby-filter="nature" aria-pressed="false">Nature &amp; relax</button>
-        <button type="button" class="suggestion-filter" data-nearby-filter="family" aria-pressed="false">Family fun</button>
-        <button type="button" class="suggestion-filter" data-nearby-filter="local" aria-pressed="false">Nearby towns</button>
-      </div>
-      <label class="suggestion-radius" for="nearby-radius">
-        Search within
-        <select id="nearby-radius">
-          <option value="5">5 km</option>
-          <option value="15" selected>15 km</option>
-          <option value="30">30 km</option>
-          <option value="50">50 km</option>
-        </select>
-      </label>
-    </div>
-    <p class="nearby-status" id="nearby-status" role="status" aria-live="polite">Choose “Find places near me” to get personalized suggestions.</p>
-    <div class="nearby-grid" id="nearby-grid"></div>
-  </section>
-  <section class="adventures" aria-labelledby="adventures-title">
-    <div class="adventures-header">
-      <h2 id="adventures-title">Sample micro-adventures</h2>
-      <p>Model-driven ideas connected to titles, effort levels, and locations.</p>
-    </div>
-    <div class="adventures-grid" id="adventures-grid"></div>
-  </section>
+
+  <nav class="mobile-bottom-nav" aria-label="Quick navigation">
+    <a href="/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="/?map=1" data-map-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+    <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5"></path></svg>Places</a>
+    <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+    <a href="/agents" id="mobile-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>Plan</a>
+  </nav>
+  <footer class="site-footer"><div class="site-footer-inner"><span>WSE Adventures · Find your next place to go.</span><div class="site-footer-links"><a href="/places">Locations</a><a href="/gallery">Gallery</a><a href="/saved">Saved places</a></div></div></footer>
 
   <div class="map-dialog" id="map-dialog" hidden>
     <div class="map-dialog-backdrop" data-close-map="true"></div>
     <div class="map-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="map-dialog-title">
       <div class="map-dialog-header">
-        <div>
-          <p class="map-dialog-kicker">Explore the world</p>
-          <h2 id="map-dialog-title">Find your next destination</h2>
-        </div>
+        <div><p class="map-dialog-kicker">Explore the world</p><h2 id="map-dialog-title">Find your next destination</h2></div>
         <div class="map-header-actions">
-          <div class="map-view-switch" role="group" aria-label="Map view">
-            <button type="button" class="map-view-button active" id="map-view-2d" data-map-view="2d" aria-pressed="true">2D map</button>
-            <button type="button" class="map-view-button" id="map-view-3d" data-map-view="3d" aria-pressed="false">3D globe</button>
-          </div>
+          <div class="map-view-switch" role="group" aria-label="Map view"><button type="button" class="map-view-button active" id="map-view-2d" data-map-view="2d" aria-pressed="true">2D map</button><button type="button" class="map-view-button" id="map-view-3d" data-map-view="3d" aria-pressed="false">3D globe</button></div>
           <button class="map-fullscreen-button" id="map-fullscreen" type="button" aria-label="View map full screen" aria-pressed="false"><span aria-hidden="true">⛶</span><span class="fullscreen-label">Full screen</span></button>
           <button class="map-close-button" id="close-map-dialog" type="button" aria-label="Close map dialog">Close</button>
         </div>
@@ -116,50 +170,18 @@
             <label class="visually-hidden" for="map-search">Search destinations and loaded attractions</label>
             <input id="map-search" type="search" placeholder="Search 3,000+ destinations or nearby attractions" autocomplete="off">
             <button type="submit">Search</button>
-            <button type="button" class="map-location-button" id="map-find-location" aria-label="Center the map on my current location">◎ <span>My location</span></button>
+            <button type="button" class="map-location-button" id="map-find-location" aria-label="Center the map on my current location">⌖ <span>My location</span></button>
           </form>
-          <div class="map-filter-bar" role="group" aria-label="Filter map markers">
-            <span>Show</span>
-            <button type="button" class="map-filter active" data-map-filter="all" aria-pressed="true">Everything</button>
-            <button type="button" class="map-filter" data-map-filter="nature" aria-pressed="false">Nature</button>
-            <button type="button" class="map-filter" data-map-filter="sights" aria-pressed="false">Sights</button>
-            <button type="button" class="map-filter" data-map-filter="culture" aria-pressed="false">Culture</button>
-          </div>
+          <div class="map-filter-bar" role="group" aria-label="Filter map markers"><span>Show</span><button type="button" class="map-filter active" data-map-filter="all" aria-pressed="true">Everything</button><button type="button" class="map-filter" data-map-filter="nature" aria-pressed="false">Nature</button><button type="button" class="map-filter" data-map-filter="sights" aria-pressed="false">Sights</button><button type="button" class="map-filter" data-map-filter="culture" aria-pressed="false">Culture</button></div>
           <p class="map-status" id="map-status" role="status" aria-live="polite">Loading real destinations…</p>
-          <div class="map-canvas-wrap">
-            <div class="map-canvas" id="map-canvas" role="application" aria-label="Interactive world map"></div>
-            <div class="map-canvas map-globe-canvas" id="map-globe-canvas" role="application" aria-label="Interactive 3D globe" hidden></div>
-          </div>
+          <div class="map-canvas-wrap"><div class="map-canvas" id="map-canvas" role="application" aria-label="Interactive world map"></div><div class="map-canvas map-globe-canvas" id="map-globe-canvas" role="application" aria-label="Interactive 3D globe" hidden></div></div>
         </div>
         <aside class="map-side-panel" aria-label="Destination details and visitor feedback">
-          <div class="map-summary-card">
-            <h3>Global catalog</h3>
-            <ul class="map-summary" id="map-summary"></ul>
-          </div>
-          <section class="map-place-card" aria-labelledby="selected-place-title">
-            <h3 id="selected-place-title">Choose a place</h3>
-            <div id="selected-place-details">
-              <p>Select a destination or attraction on the map to see its verified details and visitor feedback.</p>
-            </div>
-          </section>
+          <div class="map-summary-card"><h3>Global catalog</h3><ul class="map-summary" id="map-summary"></ul></div>
+          <section class="map-place-card" aria-labelledby="selected-place-title"><h3 id="selected-place-title">Choose a place</h3><div id="selected-place-details"><p>Select a destination or attraction on the map to see its verified details and visitor feedback.</p></div></section>
           <section class="map-reviews-card" aria-labelledby="place-reviews-title">
-            <h3 id="place-reviews-title">Visitor feedback</h3>
-            <p class="review-empty" id="review-empty">Select a place to read or share feedback.</p>
-            <div id="location-reviews" class="location-reviews" aria-live="polite"></div>
-            <form id="review-form" class="review-form" hidden>
-              <label for="review-rating">Your rating</label>
-              <select id="review-rating" name="rating" required>
-                <option value="5">5 — Excellent</option>
-                <option value="4">4 — Very good</option>
-                <option value="3">3 — Good</option>
-                <option value="2">2 — Fair</option>
-                <option value="1">1 — Poor</option>
-              </select>
-              <label for="review-comment">Your feedback</label>
-              <textarea id="review-comment" name="comment" minlength="10" maxlength="1000" required placeholder="Share a helpful, respectful note (10–1,000 characters)."></textarea>
-              <button type="submit" id="review-submit">Share feedback</button>
-              <p class="review-status" id="review-status" role="status" aria-live="polite"></p>
-            </form>
+            <h3 id="place-reviews-title">Visitor feedback</h3><p class="review-empty" id="review-empty">Select a place to read or share feedback.</p><div id="location-reviews" class="location-reviews" aria-live="polite"></div>
+            <form id="review-form" class="review-form" hidden><label for="review-rating">Your rating</label><select id="review-rating" name="rating" required><option value="5">5 — Excellent</option><option value="4">4 — Very good</option><option value="3">3 — Good</option><option value="2">2 — Fair</option><option value="1">1 — Poor</option></select><label for="review-comment">Your feedback</label><textarea id="review-comment" name="comment" minlength="10" maxlength="1000" required placeholder="Share a helpful, respectful note (10–1,000 characters)."></textarea><button type="submit" id="review-submit">Share feedback</button><p class="review-status" id="review-status" role="status" aria-live="polite"></p></form>
             <p id="review-sign-in" class="review-sign-in" hidden><a href="/login.html">Sign in</a> or <a href="/login.html?mode=register">create an account</a> to share feedback.</p>
           </section>
         </aside>
@@ -167,12 +189,11 @@
     </div>
   </div>
 
-  <script src="/vendor/leaflet.js"></script>
-  <script src="/vendor/markercluster.js"></script>
   <script src="/preferences.js"></script>
-  <script src="script.js"></script>
+  <script src="/destinations.js"></script>
+  <script src="/discovery.js"></script>
+  <script src="/script.js"></script>
   <script src="/notifications-widget.js"></script>
-  <script src="map-ui.js"></script>
-  <script type="module" id="maplibre-module" src="/maplibre-loader.mjs"></script>
+  <script src="/map-ui.js"></script>
 </body>
 </html>

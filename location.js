@@ -1,4 +1,4 @@
-const locationPattern = /^(?:geonames-\d+|osm-(?:node|way|relation)-\d+)$/;
+const locationPattern = /^(?:geonames-\d+|osm-(?:node|way|relation)-\d+|wse-[0-9a-f-]{36})$/;
 const pathId = decodeURIComponent(window.location.pathname.split("/").filter(Boolean).pop() || "");
 const statusMessage = document.getElementById("location-status");
 const content = document.getElementById("location-content");
@@ -58,7 +58,8 @@ async function loadPlace() {
   } else {
     let lookupError;
     try {
-      const response = await fetch(`/api/locations/${encodeURIComponent(pathId)}`);
+      const endpoint = pathId.startsWith("wse-") ? `/api/map/locations/${encodeURIComponent(pathId)}` : `/api/locations/${encodeURIComponent(pathId)}`;
+      const response = await fetch(endpoint);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Mapped place details are temporarily unavailable.");
       place = result.place;
@@ -117,6 +118,13 @@ function setPhoto(source, alt, credit, sourceUrl, license, licenseUrl) {
 
 async function loadPhoto() {
   photoStatus.textContent = "Loading place photo…";
+  if (place.source === "WSE Adventures" && place.image) {
+    setPhoto(place.image, `Photo of ${place.name}`, "Image supplied by WSE Adventures.");
+    photoForm.hidden = true;
+    photoRemoveButton.hidden = true;
+    photoStatus.textContent = "Destination image";
+    return;
+  }
   try {
     const response = await fetch(`/api/locations/${encodeURIComponent(place.id)}/photo`);
     const result = await response.json();
@@ -401,9 +409,17 @@ async function initialize() {
     document.getElementById("location-country").textContent = country || place.category || "Mapped place";
     document.getElementById("location-meta").textContent = place.source === "OpenStreetMap"
       ? `${place.category || "Mapped attraction"} · OpenStreetMap`
-      : `Population ${Number(place.population || 0).toLocaleString()} · GeoNames`;
+      : place.source === "WSE Adventures"
+        ? `${place.category || "Destination"} · WSE Adventures`
+        : `Population ${Number(place.population || 0).toLocaleString()} · GeoNames`;
     const mapLink = document.getElementById("location-map-link");
-    mapLink.href = `/?place=${encodeURIComponent(place.id)}`;
+    mapLink.href = `/map?destination=${encodeURIComponent(place.id)}`;
+    const saveButton = document.getElementById("location-save-button");
+    saveButton.dataset.savePlace = place.id;
+    saveButton.dataset.placeName = place.name;
+    const shareButton = document.getElementById("location-share-button");
+    shareButton.dataset.sharePlace = place.id;
+    shareButton.dataset.placeName = place.name;
     content.hidden = false;
     statusMessage.hidden = true;
     await loadSession();

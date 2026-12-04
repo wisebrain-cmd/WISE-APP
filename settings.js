@@ -352,7 +352,7 @@
     }
     const multiline = ["favorites", "savedTrips", "customPlaces"].includes(key);
     const input = document.createElement(multiline ? "textarea" : "input");
-    input.className = "setting-text"; input.id = id; input.value = value; input.maxLength = key === "customPlaces" ? 2000 : 500;
+    input.className = "setting-text"; input.id = id; input.value = value; input.maxLength = key === "favorites" ? 4000 : key === "customPlaces" || key.endsWith("Location") ? 2000 : 200;
     input.placeholder = multiline ? "Add one item per line" : "Add a place name or address";
     input.setAttribute("aria-label", labels[group][key][0]);
     input.addEventListener("change", () => saveSetting(group, key, input.value.trim()));

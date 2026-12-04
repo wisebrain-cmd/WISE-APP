@@ -33,6 +33,74 @@ let nearbySearchTimer;
 let nearbySearchController;
 let lastNearbyBounds;
 let locationTileLayer;
+let mapAssetsPromise;
+let mapLibrePromise;
+
+function loadStylesheet(id, href) {
+  const existing = document.getElementById(id);
+  if (existing?.dataset.loaded === "true") return Promise.resolve();
+  if (existing) return new Promise((resolve, reject) => {
+    existing.addEventListener("load", resolve, { once: true });
+    existing.addEventListener("error", () => reject(new Error("A map style could not be loaded.")), { once: true });
+  });
+  return new Promise((resolve, reject) => {
+    const link = document.createElement("link");
+    link.id = id;
+    link.rel = "stylesheet";
+    link.href = href;
+    link.addEventListener("load", () => { link.dataset.loaded = "true"; resolve(); }, { once: true });
+    link.addEventListener("error", () => { link.remove(); reject(new Error("A map style could not be loaded.")); }, { once: true });
+    document.head.append(link);
+  });
+}
+
+function loadScript(id, src) {
+  const existing = document.getElementById(id);
+  if (existing?.dataset.loaded === "true") return Promise.resolve();
+  if (existing) return new Promise((resolve, reject) => {
+    existing.addEventListener("load", resolve, { once: true });
+    existing.addEventListener("error", () => reject(new Error("A map library could not be loaded.")), { once: true });
+  });
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.async = false;
+    script.addEventListener("load", () => { script.dataset.loaded = "true"; resolve(); }, { once: true });
+    script.addEventListener("error", () => { script.remove(); reject(new Error("A map library could not be loaded.")); }, { once: true });
+    document.body.append(script);
+  });
+}
+
+function ensureMapAssets() {
+  if (window.L && typeof window.L.markerClusterGroup === "function") return Promise.resolve();
+  if (!mapAssetsPromise) {
+    mapAssetsPromise = Promise.all([
+      loadStylesheet("leaflet-style", "/vendor/leaflet.css"),
+      loadStylesheet("markercluster-style", "/vendor/markercluster.css"),
+      loadStylesheet("markercluster-default-style", "/vendor/markercluster-default.css")
+    ]).then(async () => {
+      await loadScript("leaflet-script", "/vendor/leaflet.js");
+      await loadScript("markercluster-script", "/vendor/markercluster.js");
+    }).catch(error => { mapAssetsPromise = null; throw error; });
+  }
+  return mapAssetsPromise;
+}
+
+function ensureMapLibre() {
+  if (window.MapLibreGL) return Promise.resolve();
+  if (mapLibrePromise) return mapLibrePromise;
+  mapLibrePromise = loadStylesheet("maplibre-style", "/vendor/maplibre-gl.css").then(() => new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.id = "maplibre-module";
+    script.type = "module";
+    script.src = "/maplibre-loader.mjs";
+    script.addEventListener("load", () => window.MapLibreGL ? resolve() : reject(new Error("The 3D globe could not be loaded.")), { once: true });
+    script.addEventListener("error", () => { script.remove(); reject(new Error("The 3D globe could not be loaded.")); }, { once: true });
+    document.body.append(script);
+  })).catch(error => { mapLibrePromise = null; throw error; });
+  return mapLibrePromise;
+}
 
 function mapTileSettings() {
   const mapSettings = window.WsePreferences?.readAppSettings()?.map || {};
@@ -299,6 +367,14 @@ function setMapView(view) {
   }
   if (!window.MapLibreGL) {
     locationMapStatus.textContent = "Loading the interactive 3D globe…";
+    ensureMapLibre().then(() => {
+      if (!locationMapDialog.hidden && activeMapView === "3d") {
+        initializeGlobeMap();
+        window.setTimeout(() => mapGlobe?.resize(), 50);
+      }
+    }).catch(error => {
+      locationMapStatus.textContent = error.message || "The 3D globe could not be loaded. You can continue using the 2D map.";
+    });
     return;
   }
   initializeGlobeMap();
@@ -513,6 +589,24 @@ function renderPlaceDetails(place) {
     links.appendChild(website);
   }
   placeDetails.appendChild(links);
+  const discoveryActions = document.createElement("div");
+  discoveryActions.className = "place-discovery-actions";
+  const placeLink = document.createElement("a");
+  placeLink.href = `/places/${encodeURIComponent(place.id)}`;
+  placeLink.textContent = "Full destination details";
+  const saveButton = document.createElement("button");
+  saveButton.type = "button";
+  saveButton.dataset.savePlace = place.id;
+  saveButton.dataset.placeName = place.name;
+  saveButton.textContent = "Save place";
+  const shareButton = document.createElement("button");
+  shareButton.type = "button";
+  shareButton.dataset.sharePlace = place.id;
+  shareButton.dataset.placeName = place.name;
+  shareButton.textContent = "Share";
+  discoveryActions.append(placeLink, saveButton, shareButton);
+  placeDetails.appendChild(discoveryActions);
+  window.WseDiscovery?.updateSaveButtons();
 }
 
 function renderReviews(result) {
@@ -586,6 +680,14 @@ function selectMapPlace(place) {
 
 async function openLocationMap() {
   locationMapDialog.hidden = false;
+  document.getElementById("open-map-dialog")?.setAttribute("aria-expanded", "true");
+  try {
+    await ensureMapAssets();
+  } catch (error) {
+    locationMapStatus.textContent = error.message || "The map library did not load. Refresh the page to try again.";
+    return;
+  }
+  if (locationMapDialog.hidden) return;
   initializeLocationMap();
   if (!locationMap) return;
   try {
@@ -636,14 +738,11 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 document.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("maplibre-module").addEventListener("error", () => {
-    locationMapStatus.textContent = "The 3D globe could not be loaded. You can continue using the 2D map.";
-  });
   const params = new URLSearchParams(window.location.search);
   const placeId = params.get("place");
   if (placeId) {
     window.openMapForPlace(placeId);
-  } else if (params.get("openMap") === "1") {
+  } else if (params.get("openMap") === "1" || params.get("map") === "1") {
     openLocationMap();
   }
 });
@@ -691,6 +790,9 @@ async function openMapForPlace(placeOrId) {
 
 function closeLocationMap() {
   locationMapDialog.hidden = true;
+  const trigger = document.getElementById("open-map-dialog");
+  trigger?.setAttribute("aria-expanded", "false");
+  trigger?.focus();
   if (document.fullscreenElement === mapDialogPanel && document.exitFullscreen) document.exitFullscreen();
   mapDialogPanel.classList.remove("map-fullscreen-fallback");
   updateFullscreenButton(false);

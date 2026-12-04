@@ -69,6 +69,30 @@ const postgresSchema = [
     owner_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS map_locations (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    category TEXT NOT NULL,
+    address TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    image_data TEXT,
+    website TEXT NOT NULL DEFAULT '',
+    opening_hours TEXT NOT NULL DEFAULT '',
+    price TEXT NOT NULL DEFAULT '',
+    region TEXT NOT NULL DEFAULT '',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    amenities_json TEXT NOT NULL DEFAULT '[]',
+    accessibility_json TEXT NOT NULL DEFAULT '[]',
+    featured INTEGER NOT NULL DEFAULT 0,
+    seasonal INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS map_locations_coordinates ON map_locations(latitude, longitude)`,
+  `CREATE INDEX IF NOT EXISTS map_locations_category ON map_locations(category)`,
   `CREATE TABLE IF NOT EXISTS notifications (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -228,6 +252,17 @@ function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, admin
     )`);
     const placePhotoColumns = sqlite.exec("PRAGMA table_info(place_photos)")[0]?.values.map(row => row[1]) || [];
     if (!placePhotoColumns.includes("owner_user_id")) sqlite.run("ALTER TABLE place_photos ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS map_locations (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL,
+      category TEXT NOT NULL, address TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+      image_data TEXT, website TEXT NOT NULL DEFAULT '', opening_hours TEXT NOT NULL DEFAULT '',
+      price TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]',
+      amenities_json TEXT NOT NULL DEFAULT '[]', accessibility_json TEXT NOT NULL DEFAULT '[]',
+      featured INTEGER NOT NULL DEFAULT 0, seasonal INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run("CREATE INDEX IF NOT EXISTS map_locations_coordinates ON map_locations(latitude, longitude)");
+    sqlite.run("CREATE INDEX IF NOT EXISTS map_locations_category ON map_locations(category)");
     sqlite.run(`CREATE TABLE IF NOT EXISTS notifications (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       category TEXT NOT NULL CHECK (category IN ('security', 'account', 'agents', 'admin', 'system', 'general')),

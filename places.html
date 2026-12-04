@@ -9,16 +9,23 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
   <link rel="stylesheet" href="/places.css">
+  <link rel="stylesheet" href="/discovery.css">
   <script src="/notifications-widget.js" defer></script>
 </head>
-<body>
+<body data-page="places">
   <header class="site-header">
-    <nav class="site-nav" aria-label="Main navigation">
-      <a class="nav-title" href="/">WSE Adventures</a>
-      <a class="nav-link" href="/">Home</a>
-      <a class="nav-link" href="/?openMap=1">Explore map</a>
-      <a class="nav-link" href="/dashboard">Dashboard</a>
-      <span id="notification-control"></span>
+    <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+      <a class="nav-title" href="/" aria-label="WSE Adventures home"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="m15.5 8.5-2.3 4.7-4.7 2.3 2.3-4.7z"></path></svg></span><span>WSE Adventures</span></a>
+      <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Explore</button>
+      <div class="primary-nav" id="primary-nav">
+        <a href="/?map=1" data-map-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+        <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5M10.5 7v7M7 10.5h7"></path></svg>Locations</a>
+        <a href="/gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg>Gallery</a>
+        <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+        <a href="/agents" id="desktop-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>AI planner</a>
+        <a href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.4l-.1.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.6-1.1 1.7 1.7 0 0 0-1.4.8l-.1.2-3-1.7.1-.2a1.7 1.7 0 0 0-.4-1.8l-.1-.1v-3.4l.2-.1a1.7 1.7 0 0 0 1.1-1.6 1.7 1.7 0 0 0-.8-1.4l-.2-.1 1.7-3 .2.1a1.7 1.7 0 0 0 1.8-.4l.1-.1h3.4l.1.2a1.7 1.7 0 0 0 1.6 1.1 1.7 1.7 0 0 0 1.4-.8l.1-.2 3 1.7-.1.2a1.7 1.7 0 0 0 .4 1.8l.1.1v3.4z"></path></svg>Settings</a>
+      </div>
+      <div class="account-actions" id="account-actions"><a class="login-action" href="/login.html">Sign in</a><span id="notification-control"></span></div>
     </nav>
   </header>
   <main class="places-page">
@@ -33,11 +40,19 @@
           <span>Search places</span>
           <input id="places-search" type="search" autocomplete="off" placeholder="City, country, or attraction" aria-controls="places-list">
         </label>
+        <label class="places-type">
+          <span>Place type</span>
+          <select id="places-type"><option value="all">All places</option><option value="city">Cities</option><option value="attraction">Mapped attractions</option></select>
+        </label>
         <label class="places-country">
           <span>Country</span>
           <select id="places-country">
             <option value="">All countries</option>
           </select>
+        </label>
+        <label class="places-sort">
+          <span>Sort by</span>
+          <select id="places-sort"><option value="name-asc">Name, A to Z</option><option value="name-desc">Name, Z to A</option><option value="population">Population</option></select>
         </label>
       </div>
       <p id="places-count" class="places-count" role="status" aria-live="polite">Loading places…</p>
@@ -52,6 +67,17 @@
     </section>
     <p class="places-attribution">City data: GeoNames. Map attractions: OpenStreetMap contributors.</p>
   </main>
-  <script src="/places.js" defer></script>
+  <nav class="mobile-bottom-nav" aria-label="Quick navigation">
+    <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="/?map=1" data-map-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+    <a href="/places" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5"></path></svg>Places</a>
+    <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+    <a href="/agents" id="mobile-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>Plan</a>
+  </nav>
+  <footer class="site-footer"><div class="site-footer-inner"><span>WSE Adventures · Find your next place to go.</span><div class="site-footer-links"><a href="/gallery">Gallery</a><a href="/saved">Saved places</a></div></div></footer>
+  <script src="/preferences.js"></script>
+  <script src="/destinations.js"></script>
+  <script src="/discovery.js"></script>
+  <script src="/places.js"></script>
 </body>
 </html>

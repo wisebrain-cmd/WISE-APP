@@ -119,6 +119,13 @@
     count.textContent = taskInput.value.length + " / 4000";
   });
 
+  const tripPrompt = new URLSearchParams(window.location.search).get("prompt");
+  if (tripPrompt) {
+    taskInput.value = tripPrompt.slice(0, 4000);
+    count.textContent = taskInput.value.length + " / 4000";
+    setNotice("Your trip-planning request is ready. Review it, then create the task when you are ready.");
+  }
+
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const task = taskInput.value.trim();

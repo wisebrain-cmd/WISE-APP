@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { buildOverpassQuery, normalizeOverpassElements, parseMapBounds } = require("./map-location-service");
+const { buildOverpassQuery, normalizeOverpassElements, parseMapBounds, parseViewportBounds } = require("./map-location-service");
 
 test("destination catalog contains thousands of geographically distributed real places", () => {
   const places = JSON.parse(fs.readFileSync(path.join(__dirname, "locations.json"), "utf8"));
@@ -28,6 +28,16 @@ test("map bounds are validated and dateline-crossing bounds are split safely", (
   assert.throws(() => parseMapBounds("-10,-10,10,10"), { statusCode: 400 });
 });
 
+test("viewport bounds support a world overview and reject invalid latitude spans", () => {
+  assert.deepEqual(parseViewportBounds("-80,-180,80,180"), [[-80, -180, 80, 180]]);
+  assert.deepEqual(parseViewportBounds("-5,176,5,-176"), [
+    [-5, 176, 5, 180],
+    [-5, -180, 5, -176]
+  ]);
+  assert.throws(() => parseViewportBounds("-90,-10,10,10"), { statusCode: 400 });
+  assert.throws(() => parseViewportBounds("not-bounds"), { statusCode: 400 });
+});
+
 test("Overpass queries request named, mapped attractions without user-controlled query text", () => {
   const query = buildOverpassQuery([[1, 2, 3, 4]]);
   assert.match(query, /tourism/);
@@ -46,7 +56,7 @@ test("Overpass results include only named features with valid coordinates and st
   ]);
   assert.equal(places.length, 3);
   assert.equal(places[0].id, "osm-node-21");
-  assert.equal(places[0].category, "fort");
+  assert.equal(places[0].category, "historical");
   assert.equal(places[0].description, "Built in 1800.");
   assert.equal(places[1].latitude, 11);
   assert.equal(places[1].website, "https://www.example.org/");
