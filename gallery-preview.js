@@ -3,8 +3,10 @@
 
   const cache = new Map();
 
-  async function load(destinationId) {
-    if (!cache.has(destinationId)) {
+  async function load(destinationId, options = {}) {
+    const photoLimit = options.limit === 20 ? 20 : 5;
+    const cacheKey = `${destinationId}:${photoLimit}`;
+    if (!cache.has(cacheKey)) {
       const request = (async () => {
         let gallery;
         let galleryError;
@@ -17,7 +19,7 @@
           gallery = { photos: [], summary: { verified: 0 } };
         }
         try {
-          const response = await fetch(`/api/locations/${encodeURIComponent(destinationId)}/display-photos`);
+          const response = await fetch(`/api/locations/${encodeURIComponent(destinationId)}/display-photos?limit=${photoLimit}`);
           if (!response.ok) {
             const result = await response.json().catch(() => ({}));
             throw new Error(result.error || "Destination photo lookup failed.");
@@ -41,12 +43,12 @@
           throw new Error(error.message || galleryError?.message || "Destination photo lookup failed.");
         }
       })().catch(error => {
-        cache.delete(destinationId);
+        cache.delete(cacheKey);
         throw error;
       });
-      cache.set(destinationId, request);
+      cache.set(cacheKey, request);
     }
-    return cache.get(destinationId);
+    return cache.get(cacheKey);
   }
 
   function showPhoto(image, fallback, photo, placeName, onShow) {
@@ -54,13 +56,13 @@
     if (!source) return false;
     image.alt = photo.description || photo.title || `Photograph of ${placeName}`;
     image.hidden = false;
-    fallback.hidden = true;
+    if (fallback) fallback.hidden = true;
     image.src = source;
     onShow?.(photo);
     return true;
   }
 
-  function applyPhotoFallback(image, fallback, photos, placeName, onShow) {
+  function applyPhotoFallback(image, fallback, photos, placeName, onShow, onExhausted) {
     const currentSources = new Set([image.src, image.currentSrc, image.getAttribute("src")].filter(Boolean));
     const seenSources = new Set(currentSources);
     const usablePhotos = photos.filter(photo => {
@@ -75,8 +77,11 @@
       if (activeIndex < usablePhotos.length
         && showPhoto(image, fallback, usablePhotos[activeIndex], placeName, onShow)) return;
       image.hidden = true;
-      fallback.hidden = false;
-      fallback.textContent = "Photograph temporarily unavailable";
+      if (fallback) {
+        fallback.hidden = false;
+        fallback.textContent = "Photograph temporarily unavailable";
+      }
+      onExhausted?.();
     };
     if (image.hidden && usablePhotos.length) showPhoto(image, fallback, usablePhotos[0], placeName, onShow);
   }

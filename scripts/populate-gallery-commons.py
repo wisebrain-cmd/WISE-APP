@@ -1,8 +1,11 @@
 import concurrent.futures
+import email.utils
 import hashlib
 import json
+import os
 import sqlite3
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -11,18 +14,57 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "data" / "wise.db"
 CATALOG = ROOT / "locations.json"
-REPORT = Path(r"C:\Users\ledlu\.copilot\session-state\92e501ff-9e28-4091-be00-8070cebf706a\files\gallery-expansion-report.json")
+REPORT = Path(os.environ.get("GALLERY_REPORT", ROOT / "data" / "gallery-expansion-report.json"))
 USER_AGENT = "WSE-Adventures/1.0 (licensed destination photography)"
+last_commons_request_at = 0.0
+image_check_cooldown_until = 0.0
+
+
+def retry_delay_seconds(retry_after, attempt):
+    if retry_after:
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            try:
+                retry_time = email.utils.parsedate_to_datetime(retry_after).timestamp()
+                return max(0.0, retry_time - time.time())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return 5.0 * (attempt + 1)
 
 
 def commons_request(params):
+    global last_commons_request_at
+    params = {**params, "maxlag": "5"}
     query = urllib.parse.urlencode(params)
     request = urllib.request.Request(
         "https://commons.wikimedia.org/w/api.php?" + query,
         headers={"User-Agent": USER_AGENT},
     )
-    with urllib.request.urlopen(request, timeout=15) as response:
-        return json.load(response)
+    for attempt in range(3):
+        wait = max(0.0, 1.0 - (time.time() - last_commons_request_at))
+        if wait:
+            time.sleep(wait)
+        last_commons_request_at = time.time()
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                payload = json.load(response)
+            api_error = payload.get("error")
+            if api_error:
+                code = api_error.get("code", "")
+                if attempt < 2 and code in ("maxlag", "readonly", "ratelimited", "cirrussearch-too-busy-error"):
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                raise RuntimeError(f"Wikimedia Commons API error: {api_error.get('info') or code}")
+            return payload
+        except urllib.error.HTTPError as error:
+            if attempt < 2 and error.code in (429, 500, 502, 503, 504):
+                retry_after = error.headers.get("Retry-After", "")
+                delay = retry_delay_seconds(retry_after, attempt) if error.code == 429 else 1.0 * (attempt + 1)
+                time.sleep(delay)
+                continue
+            raise
+    raise RuntimeError("Wikimedia Commons photo lookup failed after retries.")
 
 
 def strip_markup(value, maximum=None):
@@ -45,13 +87,37 @@ def strip_markup(value, maximum=None):
 
 
 def verify_image(url):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="HEAD")
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            content_type = response.headers.get("Content-Type", "")
-            return 200 <= response.status < 400 and content_type.startswith("image/")
-    except Exception:
+    global image_check_cooldown_until
+    if time.time() < image_check_cooldown_until:
         return False
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="HEAD")
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=12) as response:
+                content_type = response.headers.get("Content-Type", "")
+                return 200 <= response.status < 400 and content_type.startswith("image/")
+        except urllib.error.HTTPError as error:
+            if attempt < 2 and error.code in (429, 500, 502, 503, 504):
+                delay = retry_delay_seconds(error.headers.get("Retry-After", ""), attempt) if error.code == 429 else 1.0 * (attempt + 1)
+                if error.code == 429 and delay > 30:
+                    image_check_cooldown_until = time.time() + delay
+                    print(
+                        f"image verification deferred for {int(delay)} seconds by Wikimedia Commons: "
+                        f"{urllib.parse.urlsplit(url).netloc}",
+                        flush=True,
+                    )
+                    return False
+                time.sleep(delay)
+                continue
+            print(f"image verification failed with HTTP {error.code}: {urllib.parse.urlsplit(url).netloc}", flush=True)
+            return False
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt < 2:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            print(f"image verification failed: {error}", flush=True)
+            return False
+    return False
 
 
 def candidate_from_page(place, page):
@@ -103,20 +169,23 @@ def search_candidates(place):
     params = {
         "action": "query",
         "format": "json",
-        "generator": "search",
-        "gsrsearch": f'"{name}" filetype:bitmap',
-        "gsrnamespace": "6",
-        "gsrlimit": "50",
+        "list": "search",
+        "srsearch": f'filetype:bitmap "{name}"',
+        "srnamespace": "6",
+        "srlimit": "50",
+    }
+    results = commons_request(params).get("query", {}).get("search", [])
+    if not results:
+        return []
+    image_params = {
+        "action": "query",
+        "format": "json",
+        "pageids": "|".join(str(page["pageid"]) for page in results),
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|size|sha1",
         "iiurlwidth": "1600",
     }
-    try:
-        payload = commons_request(params)
-    except Exception:
-        params["gsrsearch"] = f"{name} filetype:bitmap"
-        payload = commons_request(params)
-
+    payload = commons_request(image_params)
     pages = list((payload.get("query") or {}).get("pages", {}).values())
     candidates = []
     name_fold = name.casefold()
@@ -136,26 +205,38 @@ def geosearch_candidates(place):
     params = {
         "action": "query",
         "format": "json",
-        "generator": "geosearch",
-        "ggscoord": f'{place["latitude"]}|{place["longitude"]}',
-        "ggsradius": "10000",
-        "ggsnamespace": "6",
-        "ggslimit": "50",
+        "list": "geosearch",
+        "gscoord": f'{place["latitude"]}|{place["longitude"]}',
+        "gsradius": "10000",
+        "gsnamespace": "6",
+        "gslimit": "50",
+    }
+    results = commons_request(params).get("query", {}).get("geosearch", [])
+    if not results:
+        return []
+    image_params = {
+        "action": "query",
+        "format": "json",
+        "pageids": "|".join(str(page["pageid"]) for page in results),
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|size|sha1",
         "iiurlwidth": "1600",
     }
-    try:
-        payload = commons_request(params)
-    except Exception:
-        return []
+    payload = commons_request(image_params)
     pages = list((payload.get("query") or {}).get("pages", {}).values())
     return [candidate for page in pages if (candidate := candidate_from_page(place, page))]
 
 
 def main():
     places = json.loads(CATALOG.read_text(encoding="utf-8"))
-    limit = int(__import__("os").environ.get("GALLERY_LIMIT", "0") or "0")
+    selected_ids = {
+        location_id.strip()
+        for location_id in os.environ.get("GALLERY_LOCATION_IDS", "").split(",")
+        if location_id.strip()
+    }
+    if selected_ids:
+        places = [place for place in places if place["id"] in selected_ids]
+    limit = int(os.environ.get("GALLERY_LIMIT", "0") or "0")
     if limit > 0:
         places = places[:limit]
     connection = sqlite3.connect(DATABASE, timeout=60)
@@ -164,14 +245,19 @@ def main():
 
     global_hashes = {
         row[0] for row in connection.execute(
-            "SELECT image_hash FROM gallery_photos WHERE image_hash IS NOT NULL"
+            """SELECT image_hash FROM gallery_photos WHERE image_hash IS NOT NULL
+            UNION SELECT image_hash FROM location_display_photos WHERE image_hash IS NOT NULL"""
         )
     }
     existing_by_location = {}
-    for location_id, count in connection.execute(
-        "SELECT location_id, COUNT(*) FROM gallery_photos GROUP BY location_id"
+    verified_by_location = {}
+    for location_id, count, verified in connection.execute(
+        """SELECT location_id, COUNT(*),
+            SUM(CASE WHEN review_status = 'verified' THEN 1 ELSE 0 END)
+            FROM gallery_photos GROUP BY location_id"""
     ):
         existing_by_location[location_id] = count
+        verified_by_location[location_id] = verified or 0
 
     report = []
     complete = 0
@@ -181,21 +267,30 @@ def main():
     for index, place in enumerate(places, 1):
         location_id = place["id"]
         existing_count = existing_by_location.get(location_id, 0)
-        if existing_count >= 20:
+        verified_count = verified_by_location.get(location_id, 0)
+        if verified_count >= 20:
             report.append({
                 "locationId": location_id,
                 "name": place["name"],
                 "existingPreserved": existing_count,
                 "newAdded": 0,
-                "total": existing_count,
+                "total": verified_count,
             })
             complete += 1
             continue
 
-        needed = 20 - existing_count
-        candidates = search_candidates(place)
+        needed = 20 - verified_count
+        try:
+            candidates = search_candidates(place)
+        except (RuntimeError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+            print(f"name-based photo search failed for {place['name']}: {error}", flush=True)
+            candidates = []
         if len(candidates) < needed:
-            geosearch = geosearch_candidates(place)
+            try:
+                geosearch = geosearch_candidates(place)
+            except (RuntimeError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+                print(f"geosearch fallback failed for {place['name']}: {error}", flush=True)
+                geosearch = []
             seen = {candidate["imageHash"] for candidate in candidates}
             candidates.extend(candidate for candidate in geosearch if candidate["imageHash"] not in seen)
 
@@ -217,12 +312,12 @@ def main():
             image_hash = candidate["imageHash"]
             if image_hash in global_hashes:
                 continue
-            if not verify_image(candidate["imageUrl"]) or not verify_image(candidate["thumbnailUrl"]):
+            if not verify_image(candidate["thumbnailUrl"]):
                 continue
             photo_id = hashlib.sha1(
                 f'{location_id}:{image_hash}:{time.time_ns()}'.encode("utf-8")
             ).hexdigest()
-            is_featured = 0 if featured_exists or existing_count or added else 1
+            is_featured = 0 if featured_exists or added else 1
             connection.execute(
                 """INSERT INTO gallery_photos (
                     id, location_id, image_url, thumbnail_url, storage_key,
@@ -245,7 +340,7 @@ def main():
         if added:
             connection.commit()
         new_total += added
-        total = existing_count + added
+        total = verified_count + added
         if total >= 20:
             complete += 1
         report.append({
@@ -265,6 +360,7 @@ def main():
 
     connection.commit()
     report_path = REPORT
+    report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps({
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "destinations": len(places),

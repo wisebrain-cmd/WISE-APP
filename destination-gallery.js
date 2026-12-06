@@ -16,6 +16,7 @@
   const source = document.getElementById("destination-lightbox-source");
   const zoom = document.getElementById("destination-lightbox-zoom");
   let photos = [];
+  let failedPhotoIndexes = new Set();
   let activeIndex = 0;
   let lastFocus = null;
   let touchStartX = 0;
@@ -38,26 +39,42 @@
 
   function render(photosData, counts) {
     photos = photosData;
+    failedPhotoIndexes = new Set();
     grid.replaceChildren();
+    const displayedPhotoIndexes = photos.map((photo, index) => index);
     photos.forEach((photo, index) => {
       const button = make("button", "destination-gallery-photo");
       button.type = "button";
       button.setAttribute("aria-label", `View photo ${index + 1} of ${photos.length}: ${photo.title}`);
       const thumbnail = document.createElement("img");
-      thumbnail.src = photo.thumbnailUrl;
+      thumbnail.src = photo.thumbnailUrl || photo.imageUrl;
       thumbnail.alt = photo.description || photo.title;
-      thumbnail.width = Math.min(1200, photo.width);
-      thumbnail.height = Math.min(900, photo.height);
+      if (Number.isFinite(photo.width) && photo.width > 0) thumbnail.width = Math.min(1200, photo.width);
+      if (Number.isFinite(photo.height) && photo.height > 0) thumbnail.height = Math.min(900, photo.height);
       thumbnail.loading = index < 2 ? "eager" : "lazy";
       thumbnail.decoding = "async";
+      const attemptedSources = new Set([thumbnail.src]);
       thumbnail.addEventListener("error", () => {
+        for (let offset = 1; offset < photos.length; offset += 1) {
+          const replacementIndex = (displayedPhotoIndexes[index] + offset) % photos.length;
+          const replacement = photos[replacementIndex];
+          const replacementSource = replacement.thumbnailUrl || replacement.imageUrl;
+          if (!replacementSource || attemptedSources.has(replacementSource)) continue;
+          attemptedSources.add(replacementSource);
+          displayedPhotoIndexes[index] = replacementIndex;
+          thumbnail.src = replacementSource;
+          thumbnail.alt = replacement.description || replacement.title;
+          button.setAttribute("aria-label", `View photo ${replacementIndex + 1} of ${photos.length}: ${replacement.title}`);
+          return;
+        }
         thumbnail.remove();
+        button.disabled = true;
         button.append(make("span", "", "Photo temporarily unavailable"));
         summary.textContent = "Some verified images are temporarily unavailable. The gallery status may need an administrator recheck.";
-      }, { once: true });
+      });
       button.append(thumbnail);
       if (index === 0) button.append(make("span", "", photo.featured ? "Featured photo" : "Open photo"));
-      button.addEventListener("click", () => open(index, button));
+      button.addEventListener("click", () => open(displayedPhotoIndexes[index], button));
       grid.append(button);
     });
     const verified = Number(counts.verified || 0);
@@ -95,6 +112,15 @@
   image.addEventListener("load", () => image.classList.remove("is-loading"));
   image.addEventListener("error", () => {
     image.classList.remove("is-loading");
+    failedPhotoIndexes.add(activeIndex);
+    const nextIndex = photos.findIndex((photo, index) => {
+      const distance = (index - activeIndex + photos.length) % photos.length;
+      return distance > 0 && !failedPhotoIndexes.has(index);
+    });
+    if (nextIndex >= 0) {
+      showPhoto(nextIndex);
+      return;
+    }
     image.alt = "This photograph is temporarily unavailable.";
     counter.textContent = `${activeIndex + 1} of ${photos.length} · This image could not be loaded.`;
   });
@@ -129,10 +155,20 @@
   async function load(locationId) {
     summary.textContent = "Loading verified photographs…";
     try {
-      const response = await fetch(`/api/locations/${encodeURIComponent(locationId)}/gallery`);
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not load destination photos.");
-      render(result.photos || [], result.summary);
+      const result = await window.WseGalleryPreview.load(locationId, { limit: 20 });
+      const uniquePhotos = new Map();
+      for (const photo of [...(result.photos || []), ...(result.displayPhotos || [])]) {
+        const source = photo.imageUrl || photo.thumbnailUrl;
+        if (source && !uniquePhotos.has(source)) uniquePhotos.set(source, photo);
+      }
+      const photos = [...uniquePhotos.values()];
+      const verified = photos.length;
+      render(photos, {
+        target: 20,
+        verified,
+        missing: Math.max(0, 20 - verified),
+        status: verified >= 20 ? verified > 20 ? "over target" : "complete" : "incomplete"
+      });
     } catch (error) {
       summary.textContent = error.message || "Destination photos are temporarily unavailable.";
       empty.hidden = true;

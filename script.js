@@ -14,6 +14,8 @@ let nearbyLocation;
 let nearbySearchRequest = 0;
 let activeNearbyFilter = "all";
 let slideTimer;
+let slideRequest = 0;
+let seasonalPhotoRequest = 0;
 let selectedTripDate = "";
 
 function make(tag, className, text) {
@@ -151,17 +153,52 @@ function renderSeasonalFeature() {
   description.textContent = seasonalCampaign?.description || "Browse a hand-picked group of places whenever you are ready for a new view.";
   if (destination) {
     const href = `/places/${encodeURIComponent(destination.id)}`;
-    image.hidden = false;
-    const source = destinationImageUrl(destination, 1100);
-    image.onerror = () => { if (image.src === source) image.hidden = true; };
-    image.src = source;
     image.alt = destination.alt || `Scenery in ${destination.name}`;
     imageLink.href = href;
     imageLink.setAttribute("aria-label", `View ${destination.name} destination details`);
     link.href = href;
     link.textContent = `Explore ${destination.name}`;
+    loadDestinationImage(destination, image, ++seasonalPhotoRequest);
   }
   document.documentElement.dataset.season = seasonalCampaign?.season || "default";
+}
+
+function destinationPhotos(result) {
+  const unique = new Map();
+  for (const photo of [...(result.photos || []), ...(result.displayPhotos || [])]) {
+    const source = photo.imageUrl || photo.thumbnailUrl || photo.url;
+    if (source && !unique.has(source)) unique.set(source, photo);
+  }
+  return [...unique.values()];
+}
+
+function fullResolutionFallbacks(photos) {
+  return photos.flatMap(photo => {
+    const fullSize = photo.imageUrl || photo.thumbnailUrl;
+    if (!fullSize) return [];
+    const candidates = [{ ...photo, thumbnailUrl: fullSize }];
+    if (photo.thumbnailUrl && photo.thumbnailUrl !== fullSize) {
+      candidates.push({ ...photo, imageUrl: photo.thumbnailUrl, thumbnailUrl: photo.thumbnailUrl });
+    }
+    return candidates;
+  });
+}
+
+async function loadDestinationImage(destination, image, requestId, onExhausted) {
+  image.hidden = true;
+  image.removeAttribute("src");
+  try {
+    const result = await window.WseGalleryPreview.load(destination.id);
+    const photos = destinationPhotos(result);
+    if (requestId !== seasonalPhotoRequest || !photos.length) return false;
+    window.WseGalleryPreview.applyPhotoFallback(
+      image, null, fullResolutionFallbacks(photos), destination.name, null, onExhausted
+    );
+    return true;
+  } catch (error) {
+    if (requestId === seasonalPhotoRequest) console.warn(`Could not load a destination photo for ${destination.name}:`, error.message);
+    return false;
+  }
 }
 
 function configureSlides() {
@@ -186,31 +223,52 @@ function configureSlides() {
   showSlide(0);
 }
 
-function showSlide(index) {
+function showSlide(index, attempts = 0) {
   if (!slides.length) return;
-  currentSlide = (index + slides.length) % slides.length;
-  const destination = slides[currentSlide];
+  const requestedIndex = ((index % slides.length) + slides.length) % slides.length;
+  const destination = slides[requestedIndex];
+  const requestId = ++slideRequest;
   const image = document.getElementById("hero-image");
-  image.hidden = false;
-  const source = destinationImageUrl(destination, 1800);
-  image.onerror = () => { if (image.src === source) image.hidden = true; };
-  image.src = source;
-  image.alt = destination.alt || `Scenery in ${destination.name}, ${destination.country}`;
-  document.getElementById("hero-title").textContent = destination.name;
-  document.getElementById("hero-description").textContent = destination.description;
-  document.getElementById("hero-kicker").textContent = seasonalCampaign?.label || destination.mood;
-  document.getElementById("hero-country").textContent = destination.country;
-  document.getElementById("hero-category").textContent = destination.category;
-  const view = document.getElementById("hero-view-link");
-  view.href = `/places/${encodeURIComponent(destination.id)}`;
-  view.textContent = `Explore ${destination.name}`;
-  const save = document.getElementById("hero-save-button");
-  save.dataset.savePlace = destination.id;
-  save.dataset.placeName = destination.name;
-  save.dataset.saveLabel = "Save place";
-  document.getElementById("hero-count").textContent = `${currentSlide + 1} / ${slides.length}`;
-  document.querySelectorAll(".hero-dot").forEach((dot, dotIndex) => dot.setAttribute("aria-current", String(dotIndex === currentSlide)));
-  window.WseDiscovery?.updateSaveButtons();
+  window.WseGalleryPreview.load(destination.id).then(result => {
+    if (requestId !== slideRequest) return;
+    const photos = destinationPhotos(result);
+    if (!photos.length) {
+      if (slides.length > 1 && attempts + 1 < slides.length) showSlide(requestedIndex + 1, attempts + 1);
+      return;
+    }
+
+    currentSlide = requestedIndex;
+    image.hidden = true;
+    image.removeAttribute("src");
+    image.alt = destination.alt || `Scenery in ${destination.name}, ${destination.country}`;
+    image.classList.add("is-loading");
+    window.WseGalleryPreview.applyPhotoFallback(
+      image, null, fullResolutionFallbacks(photos), destination.name, null, () => {
+        if (requestId === slideRequest && slides.length > 1 && attempts + 1 < slides.length) {
+          showSlide(requestedIndex + 1, attempts + 1);
+        }
+      }
+    );
+    document.getElementById("hero-title").textContent = destination.name;
+    document.getElementById("hero-description").textContent = destination.description;
+    document.getElementById("hero-kicker").textContent = seasonalCampaign?.label || destination.mood;
+    document.getElementById("hero-country").textContent = destination.country;
+    document.getElementById("hero-category").textContent = destination.category;
+    const view = document.getElementById("hero-view-link");
+    view.href = `/places/${encodeURIComponent(destination.id)}`;
+    view.textContent = `Explore ${destination.name}`;
+    const save = document.getElementById("hero-save-button");
+    save.dataset.savePlace = destination.id;
+    save.dataset.placeName = destination.name;
+    save.dataset.saveLabel = "Save place";
+    document.getElementById("hero-count").textContent = `${currentSlide + 1} / ${slides.length}`;
+    document.querySelectorAll(".hero-dot").forEach((dot, dotIndex) => dot.setAttribute("aria-current", String(dotIndex === currentSlide)));
+    window.WseDiscovery?.updateSaveButtons();
+  }).catch(error => {
+    if (requestId !== slideRequest) return;
+    console.warn(`Could not load a destination photo for ${destination.name}:`, error.message);
+    if (slides.length > 1 && attempts + 1 < slides.length) showSlide(requestedIndex + 1, attempts + 1);
+  });
 }
 
 function motionReduced() {
@@ -225,6 +283,9 @@ function resetSlideTimer() {
 }
 
 function initSlideshow() {
+  const image = document.getElementById("hero-image");
+  image?.addEventListener("load", () => image.classList.remove("is-loading"));
+  image?.addEventListener("error", () => image.classList.remove("is-loading"));
   document.getElementById("hero-previous")?.addEventListener("click", () => { showSlide(currentSlide - 1); resetSlideTimer(); });
   document.getElementById("hero-next")?.addEventListener("click", () => { showSlide(currentSlide + 1); resetSlideTimer(); });
   const hero = document.querySelector(".home-hero");

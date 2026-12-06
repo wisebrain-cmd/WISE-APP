@@ -694,6 +694,8 @@ const geocoderCache = new Map();
 const weatherCache = new Map();
 const photoSearchCache = new Map();
 const gallerySuggestionCache = new Map();
+let commonsApiQueue = Promise.resolve();
+let lastCommonsApiRequestAt = 0;
 const locationIdPattern = /^(?:geonames-\d+|osm-(?:node|way|relation)-\d+|wse-[0-9a-f-]{36})$/;
 const overpassUrl = process.env.OVERPASS_API_URL || "https://overpass-api.de/api/interpreter";
 const mapCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, "locations.json"), "utf8"));
@@ -809,46 +811,95 @@ function distanceMeters(latitudeA, longitudeA, latitudeB, longitudeB) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(term), Math.sqrt(1 - term));
 }
 
-async function fetchCommonsCandidates(place) {
-  const cached = gallerySuggestionCache.get(place.id);
-  if (cached && cached.expiresAt > Date.now()) return cached.photos;
-  const params = new URLSearchParams({
+async function fetchCommonsApi(params) {
+  const request = commonsApiQueue.catch(() => {}).then(async () => {
+    const wait = Math.max(0, 1000 - (Date.now() - lastCommonsApiRequestAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastCommonsApiRequestAt = Date.now();
+    return requestCommonsApi(params);
+  });
+  commonsApiQueue = request.then(() => undefined, () => undefined);
+  return request;
+}
+
+async function requestCommonsApi(params) {
+  const requestParams = new URLSearchParams(params);
+  requestParams.set("maxlag", "5");
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(`https://commons.wikimedia.org/w/api.php?${requestParams}`, {
+        headers: { "User-Agent": "WSE-Adventures/1.0 (licensed destination photography)" },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) {
+        if (attempt < 2 && [429, 500, 502, 503, 504].includes(response.status)) {
+          const retryAfterHeader = response.headers.get("retry-after");
+          const retryAfterSeconds = Number(retryAfterHeader);
+          const retryAfterDate = Date.parse(retryAfterHeader || "");
+          const retryAfter = Number.isFinite(retryAfterSeconds) && retryAfterHeader
+            ? retryAfterSeconds * 1000
+            : Number.isFinite(retryAfterDate) ? Math.max(0, retryAfterDate - Date.now()) : 0;
+          const delay = response.status === 429 && retryAfter > 0
+            ? retryAfter : response.status === 429 ? 5000 * (attempt + 1) : 1000 * (attempt + 1);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+        throw new Error(`Wikimedia Commons returned HTTP ${response.status}.`);
+      }
+      const payload = await response.json();
+      const apiError = payload.error;
+      if (apiError) {
+        const code = String(apiError.code || "");
+        if (attempt < 2 && ["maxlag", "readonly", "ratelimited", "cirrussearch-too-busy-error"].includes(code)) {
+          await new Promise(resolve => setTimeout(resolve, 2000 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(`Wikimedia Commons API error: ${apiError.info || code}.`);
+      }
+      return payload;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+    }
+  }
+  throw lastError || new Error("Wikimedia Commons photo lookup failed.");
+}
+
+async function commonsPhotosFromPages(place, sourcePages, geodataByPageId = new Map()) {
+  const pageIds = sourcePages.map(page => Number(page.pageid)).filter(Number.isSafeInteger);
+  if (!pageIds.length) return [];
+  const imageParams = new URLSearchParams({
     action: "query",
     format: "json",
-    generator: "geosearch",
-    ggscoord: `${place.latitude}|${place.longitude}`,
-    ggsradius: "10000",
-    ggsnamespace: "6",
-    ggslimit: "50",
+    pageids: pageIds.join("|"),
     prop: "imageinfo",
     iiprop: "url|extmetadata|size|sha1",
     iiurlwidth: "1600"
   });
-  const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, {
-    headers: { "User-Agent": "WSE-Adventures/1.0 (licensed destination photography)" },
-    signal: AbortSignal.timeout(10000)
-  });
-  if (!response.ok) throw new Error(`Wikimedia Commons returned HTTP ${response.status}.`);
-  const payload = await response.json();
-  const photos = Object.values(payload.query?.pages || {}).flatMap(page => {
+  const imagePayload = await fetchCommonsApi(imageParams);
+  return Object.values(imagePayload.query?.pages || {}).flatMap(page => {
     const info = page.imageinfo?.[0];
-    const metadata = info?.extmetadata || {};
-    const latitude = Number(metadata.GPSLatitude?.value);
-    const longitude = Number(metadata.GPSLongitude?.value);
-    const imageUrl = safeHttpsUrl(info?.url, ["upload.wikimedia.org"]);
-    const thumbnailUrl = safeHttpsUrl(info?.thumburl, ["thumb.wikimedia.org", "upload.wikimedia.org"]);
-    const sourceUrl = safeHttpsUrl(info?.descriptionurl, ["commons.wikimedia.org"]);
+    if (!info) return [];
+    const metadata = info.extmetadata || {};
+    const geodata = geodataByPageId.get(Number(page.pageid));
+    const latitude = geodata ? Number(geodata.lat) : place.latitude;
+    const longitude = geodata ? Number(geodata.lon) : place.longitude;
+    const imageUrl = safeHttpsUrl(info.url, ["upload.wikimedia.org"]);
+    const thumbnailUrl = safeHttpsUrl(info.thumburl, ["thumb.wikimedia.org", "upload.wikimedia.org"]);
+    const sourceUrl = safeHttpsUrl(info.descriptionurl, ["commons.wikimedia.org"]);
     const licenseUrl = safeHttpsUrl(metadata.LicenseUrl?.value);
     const license = stripCommonsMarkup(metadata.LicenseShortName?.value, 100);
-    const width = Number(info?.width);
-    const height = Number(info?.height);
-    const distance = distanceMeters(place.latitude, place.longitude, latitude, longitude);
+    const width = Number(info.width);
+    const height = Number(info.height);
+    const distance = geodata ? distanceMeters(place.latitude, place.longitude, latitude, longitude) : 0;
     if (!Number.isSafeInteger(Number(page.pageid)) || !imageUrl || !thumbnailUrl || !sourceUrl
       || !Number.isFinite(latitude) || !Number.isFinite(longitude) || distance > 10000
       || !license || !licenseUrl || width < 640 || height < 360 || !info.sha1) return [];
     return [{
       pageId: Number(page.pageid),
-      title: stripCommonsMarkup(page.title.replace(/^File:/, ""), 240),
+      title: stripCommonsMarkup(String(page.title || "").replace(/^File:/, ""), 240),
       description: stripCommonsMarkup(metadata.ImageDescription?.value, 500),
       photographer: stripCommonsMarkup(metadata.Artist?.value, 240),
       sourceName: "Wikimedia Commons",
@@ -865,8 +916,72 @@ async function fetchCommonsCandidates(place) {
       imageHash: info.sha1
     }];
   });
-  const unique = [...new Map(photos.map(photo => [photo.imageHash, photo])).values()];
-  gallerySuggestionCache.set(place.id, { photos: unique, expiresAt: Date.now() + 30 * 60 * 1000 });
+}
+
+async function fetchCommonsNameCandidates(place) {
+  const params = new URLSearchParams({
+    action: "query",
+    format: "json",
+    list: "search",
+    srsearch: `filetype:bitmap "${place.name}"`,
+    srnamespace: "6",
+    srlimit: "50"
+  });
+  const search = await fetchCommonsApi(params);
+  const namedPhotos = await commonsPhotosFromPages(place, search.query?.search || []);
+  return namedPhotos.filter(photo => photoMatchesPlace(photo, place));
+}
+
+async function fetchCommonsCandidates(place, requiredPhotos = 5) {
+  const cached = gallerySuggestionCache.get(place.id);
+  const result = cached && cached.expiresAt > Date.now()
+    ? { ...cached, photos: [...cached.photos] }
+    : { photos: [], nameSearchComplete: false, geosearchComplete: false };
+  let lookupError;
+  if (!result.geosearchComplete) {
+    try {
+      const params = new URLSearchParams({
+        action: "query",
+        format: "json",
+        list: "geosearch",
+        gscoord: `${place.latitude}|${place.longitude}`,
+        gsradius: "10000",
+        gsnamespace: "6",
+        gslimit: "50"
+      });
+      const search = await fetchCommonsApi(params);
+      const geosearch = search.query?.geosearch || [];
+      const geodataByPageId = new Map(geosearch.map(page => [Number(page.pageid), page]));
+      const nearbyPhotos = await commonsPhotosFromPages(place, geosearch, geodataByPageId);
+      result.photos.push(...nearbyPhotos);
+      result.geosearchComplete = true;
+      lookupError = null;
+    } catch (error) {
+      lookupError = error;
+      result.geosearchComplete = false;
+      console.warn("Commons geosearch error:", error.message);
+    }
+  }
+  if (requiredPhotos >= 20 && !result.nameSearchComplete) {
+    try {
+      const namedPhotos = await fetchCommonsNameCandidates(place);
+      result.photos = [...namedPhotos, ...result.photos];
+      result.nameSearchComplete = true;
+      lookupError = null;
+    } catch (error) {
+      lookupError = error;
+      result.nameSearchComplete = false;
+      console.warn("Commons name-based gallery search error:", error.message);
+    }
+  }
+  const unique = [...new Map(result.photos.map(photo => [photo.imageHash, photo])).values()];
+  if (!unique.length && lookupError) throw lookupError;
+  gallerySuggestionCache.set(place.id, {
+    photos: unique,
+    nameSearchComplete: result.nameSearchComplete,
+    geosearchComplete: result.geosearchComplete,
+    expiresAt: Date.now() + 30 * 60 * 1000
+  });
   if (gallerySuggestionCache.size > 200) gallerySuggestionCache.delete(gallerySuggestionCache.keys().next().value);
   return unique;
 }
@@ -901,13 +1016,13 @@ async function verifyCommonsImage(url) {
     && response.headers.get("content-type")?.toLocaleLowerCase().startsWith("image/");
 }
 
-async function checkedDisplayPhotos(locationId) {
+async function checkedDisplayPhotos(locationId, limit = 3) {
   const rows = await dbAll(`SELECT image_hash AS imageHash, image_url AS imageUrl,
     thumbnail_url AS thumbnailUrl, title, description, photographer, source_url AS sourceUrl,
     license, license_url AS licenseUrl, distance_meters AS distanceMeters,
     match_type AS matchType, checked_at AS checkedAt FROM location_display_photos
     WHERE location_id = ? AND review_status = 'verified'
-    ORDER BY display_order ASC LIMIT 3`, [locationId]);
+    ORDER BY display_order ASC LIMIT ?`, [locationId, limit]);
   const staleRows = rows.filter(row => {
     const checkedAt = Date.parse(row.checkedAt);
     return !Number.isFinite(checkedAt) || Date.now() - checkedAt > 24 * 60 * 60 * 1000;
@@ -1465,6 +1580,8 @@ app.get("/api/locations/:locationId/gallery", mapDataLimiter, async (req, res) =
 app.get("/api/locations/:locationId/display-photos", displayPhotoLimiter, async (req, res) => {
   const { locationId } = req.params;
   if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid location identifier." });
+  const requestedLimit = Number(req.query.limit);
+  const photoLimit = requestedLimit === 20 ? 20 : 5;
   try {
     const place = await getGalleryDestination(locationId);
     if (!place) return res.status(404).json({ error: "Destination is not available." });
@@ -1494,8 +1611,8 @@ app.get("/api/locations/:locationId/display-photos", displayPhotoLimiter, async 
       WHERE location_id = ? AND review_status = 'verified'
       ORDER BY is_featured DESC, display_order ASC, uploaded_at ASC LIMIT 3`, [locationId]);
 
-    let displayRows = await checkedDisplayPhotos(locationId);
-    if (displayRows.length) {
+    let displayRows = await checkedDisplayPhotos(locationId, photoLimit);
+    if (displayRows.length >= photoLimit) {
       res.set("Cache-Control", "public, max-age=3600");
       return res.json({
         source: "Wikimedia Commons",
@@ -1503,13 +1620,13 @@ app.get("/api/locations/:locationId/display-photos", displayPhotoLimiter, async 
       });
     }
 
-    const candidates = await fetchCommonsCandidates(place);
+    const candidates = await fetchCommonsCandidates(place, photoLimit);
     if (!candidates.length) {
       res.set("Cache-Control", "public, max-age=300");
       return res.json({
-        source: galleryRows[0]?.sourceName || localPhotos[0]?.sourceName || null,
-        photos: [...galleryRows, ...localPhotos],
-        status: galleryRows.length || localPhotos.length ? "existing-photo-only" : "no-geotagged-photos-found"
+        source: galleryRows[0]?.sourceName || localPhotos[0]?.sourceName || (displayRows.length ? "Wikimedia Commons" : null),
+        photos: [...galleryRows, ...localPhotos, ...displayRows.map(displayPhotoFromRow)],
+        status: galleryRows.length || localPhotos.length || displayRows.length ? "existing-photo-only" : "no-geotagged-photos-found"
       });
     }
     const hashes = [...new Set(candidates.map(photo => photo.imageHash))];
@@ -1523,26 +1640,31 @@ app.get("/api/locations/:locationId/display-photos", displayPhotoLimiter, async 
       .filter(photo => !usedHashes.has(photo.imageHash))
       .sort((left, right) => Number(photoMatchesPlace(right, place)) - Number(photoMatchesPlace(left, place))
         || left.distanceMeters - right.distanceMeters);
-    const checks = await Promise.allSettled(ranked.slice(0, 8).map(async photo => ({
+    const needed = Math.max(0, photoLimit - displayRows.length);
+    const checkLimit = photoLimit === 20 ? 40 : 12;
+    const checks = await Promise.allSettled(ranked.slice(0, checkLimit).map(async photo => ({
       photo,
       valid: await verifyCommonsImage(photo.thumbnailUrl)
     })));
     const verified = checks
       .filter(result => result.status === "fulfilled" && result.value.valid)
       .map(result => result.value.photo)
-      .slice(0, 3);
+      .slice(0, needed);
     if (!verified.length) {
       const failure = checks.find(result => result.status === "rejected");
       if (failure) throw failure.reason;
       res.set("Cache-Control", "public, max-age=300");
       return res.json({
-        source: galleryRows[0]?.sourceName || localPhotos[0]?.sourceName || null,
-        photos: [...galleryRows, ...localPhotos],
-        status: galleryRows.length || localPhotos.length ? "existing-photo-only" : "no-valid-image-sources"
+        source: galleryRows[0]?.sourceName || localPhotos[0]?.sourceName || (displayRows.length ? "Wikimedia Commons" : null),
+        photos: [...galleryRows, ...localPhotos, ...displayRows.map(displayPhotoFromRow)],
+        status: galleryRows.length || localPhotos.length || displayRows.length ? "existing-photo-only" : "no-valid-image-sources"
       });
     }
 
-    for (const [displayOrder, photo] of verified.entries()) {
+    const orderRow = await dbGet(`SELECT COALESCE(MAX(display_order), -1) + 1 AS nextOrder
+      FROM location_display_photos WHERE location_id = ?`, [locationId]);
+    const nextOrder = Number(orderRow?.nextOrder || 0);
+    for (const [offset, photo] of verified.entries()) {
       await dbRun(`INSERT INTO location_display_photos (
         image_hash, location_id, image_url, thumbnail_url, title, description, photographer,
         source_url, license, license_url, latitude, longitude, distance_meters,
@@ -1551,14 +1673,14 @@ app.get("/api/locations/:locationId/display-photos", displayPhotoLimiter, async 
       ON CONFLICT (image_hash) DO NOTHING`, [
         photo.imageHash, locationId, photo.imageUrl, photo.thumbnailUrl, photo.title, photo.description,
         photo.photographer, photo.sourceUrl, photo.license, photo.licenseUrl, photo.latitude,
-        photo.longitude, photo.distanceMeters, photoMatchesPlace(photo, place) ? "name-match" : "nearby", displayOrder
+        photo.longitude, photo.distanceMeters, photoMatchesPlace(photo, place) ? "name-match" : "nearby", nextOrder + offset
       ]);
     }
     displayRows = await dbAll(`SELECT image_url AS imageUrl, thumbnail_url AS thumbnailUrl,
       title, description, photographer, source_url AS sourceUrl, license, license_url AS licenseUrl,
       distance_meters AS distanceMeters, match_type AS matchType
       FROM location_display_photos WHERE location_id = ? AND review_status = 'verified'
-      ORDER BY display_order ASC LIMIT 3`, [locationId]);
+      ORDER BY display_order ASC LIMIT ?`, [locationId, photoLimit]);
     res.set("Cache-Control", "public, max-age=3600");
     res.json({
       source: "Wikimedia Commons",
