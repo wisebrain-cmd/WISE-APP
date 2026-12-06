@@ -64,6 +64,8 @@
 .map-detail-panel[hidden], .map-explorer[hidden], .map-flyout[hidden] { display: none; }
 .map-place-image { display: block; width: 100%; max-height: 210px; aspect-ratio: 16 / 9; margin: 3px 0 10px; border-radius: 12px; object-fit: cover; background: #e7ece5; }
 .map-place-image[hidden] { display: none; }
+.map-place-image-fallback { display: grid; min-height: 110px; place-items: center; margin: 3px 0 10px; border-radius: 12px; padding: 12px; color: #536250; background: linear-gradient(145deg,#dce5d6,#f3eadc); font-size: .8rem; text-align: center; }
+.map-place-image-fallback[hidden] { display: none; }
 .map-place-description { margin: 0 0 10px; color: #5d5a50; font-size: .84rem; line-height: 1.5; }
 .map-place-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
 .map-place-facts div { min-width: 0; }.map-place-facts dt { color: #746b60; font-size: .68rem; }.map-place-facts dd { margin: 2px 0 0; color: #29251f; font-size: .77rem; overflow-wrap: anywhere; }

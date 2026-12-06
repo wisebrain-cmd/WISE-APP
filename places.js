@@ -117,22 +117,7 @@ function setPhoto(place, image, fallback, badge) {
     badge.hidden = true;
     return;
   }
-  const loadPreview = () => window.WseGalleryPreview.load(place.id).then(result => {
-    const verified = Number(result.summary?.verified || 0);
-    badge.textContent = `${verified} verified photo${verified === 1 ? "" : "s"}`;
-    badge.hidden = false;
-    badge.setAttribute("aria-label", `${verified} verified destination photos`);
-    if (image.hidden && result.photos?.length) {
-      const featured = result.photos.find(photo => photo.featured) || result.photos[0];
-      image.src = featured.thumbnailUrl;
-      image.alt = featured.description || featured.title || `Photograph of ${place.name}`;
-      image.hidden = false;
-      fallback.hidden = true;
-    }
-  }).catch(() => {
-    badge.textContent = "Photo gallery";
-    badge.hidden = false;
-  });
+  const loadPreview = () => window.WseGalleryPreview.apply(place, image, badge, fallback);
   const frame = image.parentElement;
   if (photoPreviewObserver && frame) {
     pendingPhotoPreviews.set(frame, loadPreview);

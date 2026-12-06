@@ -92,6 +92,10 @@ function setPhoto(source, alt, credit, sourceUrl, license, licenseUrl) {
   };
   locationPhoto.hidden = false;
   photoPlaceholder.hidden = true;
+  renderPhotoCredit(credit, sourceUrl, license, licenseUrl);
+}
+
+function renderPhotoCredit(credit, sourceUrl, license, licenseUrl) {
   photoCredit.replaceChildren();
   if (credit) photoCredit.append(document.createTextNode(`${credit} `));
   if (license) {
@@ -116,6 +120,45 @@ function setPhoto(source, alt, credit, sourceUrl, license, licenseUrl) {
   }
 }
 
+function photoCreditFor(photo) {
+  const credit = photo.photographer ? `Photo by ${photo.photographer}. ` : "";
+  const source = photo.sourceName ? `Source: ${photo.sourceName}.` : "";
+  return {
+    credit: `${credit}${source}`.trim(),
+    sourceUrl: photo.sourceUrl,
+    license: photo.license,
+    licenseUrl: photo.licenseUrl
+  };
+}
+
+async function loadPhotoFallback() {
+  if (!window.WseGalleryPreview) return false;
+  const result = await window.WseGalleryPreview.load(place.id);
+  const photos = [...(result.photos || []), ...(result.displayPhotos || [])];
+  if (!photos.length) return false;
+
+  if (locationPhoto.hidden) {
+    const photo = photos[0];
+    const source = photo.imageUrl || photo.thumbnailUrl || photo.url;
+    if (source) {
+      const credit = photoCreditFor(photo);
+      setPhoto(source, photo.description || photo.title || `Photograph of ${place.name}`,
+        credit.credit, credit.sourceUrl, credit.license, credit.licenseUrl);
+    }
+  }
+  window.WseGalleryPreview.applyPhotoFallback(
+    locationPhoto,
+    photoPlaceholder,
+    photos,
+    place.name,
+    photo => {
+      const credit = photoCreditFor(photo);
+      renderPhotoCredit(credit.credit, credit.sourceUrl, credit.license, credit.licenseUrl);
+    }
+  );
+  return true;
+}
+
 async function loadPhoto() {
   photoStatus.textContent = "Loading place photo…";
   if (place.source === "WSE Adventures" && place.image) {
@@ -123,6 +166,7 @@ async function loadPhoto() {
     photoForm.hidden = true;
     photoRemoveButton.hidden = true;
     photoStatus.textContent = "Destination image";
+    loadPhotoFallback().catch(error => console.warn("Could not load a backup place photo:", error.message));
     return;
   }
   try {
@@ -138,12 +182,25 @@ async function loadPhoto() {
       }
       if (result.photo.canManage) photoStatus.textContent = "Your shared community photo";
       else if (!signedIn) photoStatus.textContent = "Community photo";
+      loadPhotoFallback().catch(error => console.warn("Could not load a backup place photo:", error.message));
       return;
     }
     photoForm.hidden = !signedIn;
     photoRemoveButton.hidden = true;
-    photoStatus.textContent = "No shared photo is available. Verified, licensed gallery photos appear below when available.";
+    if (await loadPhotoFallback()) {
+      photoStatus.textContent = "Destination photograph with source and license details.";
+      return;
+    }
+    photoStatus.textContent = "No shared photo or verified destination photograph is available yet.";
   } catch (error) {
+    try {
+      if (await loadPhotoFallback()) {
+        photoStatus.textContent = "Destination photograph with source and license details.";
+        return;
+      }
+    } catch (fallbackError) {
+      console.warn("Could not resolve a destination photo:", fallbackError.message);
+    }
     photoStatus.textContent = error.message || "Place photo is temporarily unavailable.";
   }
 }

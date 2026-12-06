@@ -143,6 +143,7 @@
     }
     const imageField = field("Destination image (PNG, JPEG or WebP; up to 256 KB)", "imageFile", "file");
     imageField.input.accept = "image/png,image/jpeg,image/webp";
+    imageField.input.required = true;
     form.append(imageField.wrapper);
     const imageClear = make("label", "map-admin-check");
     const clearImage = document.createElement("input");
@@ -262,6 +263,7 @@
     const form = document.getElementById("map-admin-form");
     form.reset();
     form.elements.active.checked = true;
+    form.elements.imageFile.required = true;
     document.getElementById("map-admin-form-card").querySelector("h2").textContent = "Add or edit a destination";
     document.getElementById("map-admin-delete").hidden = true;
     document.getElementById("map-admin-form-card").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -272,6 +274,7 @@
     selectedId = place.id;
     imageData = "";
     const form = document.getElementById("map-admin-form");
+    form.elements.imageFile.required = false;
     for (const name of ["name", "category", "latitude", "longitude", "address", "region", "description", "website", "openingHours", "price"]) {
       form.elements[name].value = place[name] ?? "";
     }

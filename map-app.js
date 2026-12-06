@@ -250,7 +250,7 @@
           const badge = entry.target.querySelector(".destination-gallery-badge");
           const place = entry.target._galleryPlace;
           resultPhotoObserver.unobserve(entry.target);
-          if (place && image?.hidden) window.WseGalleryPreview?.apply(place, image, badge, fallback);
+          if (place && image) window.WseGalleryPreview?.apply(place, image, badge, fallback);
         }
       }, { root: host.closest(".map-explorer, .map-flyout") || host, rootMargin: "160px" })
       : null;
@@ -314,10 +314,10 @@
       }
       button.append(media, copy);
       host.append(button);
-      if (resultPhotoObserver && image.hidden) {
+      if (resultPhotoObserver) {
         media._galleryPlace = place;
         resultPhotoObserver.observe(media);
-      } else if (!resultPhotoObserver && image.hidden) {
+      } else {
         window.WseGalleryPreview?.apply(place, image, badge, fallback);
       }
     }
@@ -359,34 +359,48 @@
 
   function setPlaceImage(place) {
     const image = $("map-place-image");
-    if (!place.image) {
+    const fallback = $("map-place-image-fallback");
+    const source = place.image || place.imageData;
+    if (typeof source !== "string" || !source) {
       image.hidden = true;
       image.removeAttribute("src");
+      fallback.hidden = false;
+      fallback.textContent = "Loading destination photo…";
       return;
     }
-    image.src = place.image;
+    image.src = source;
     image.alt = `Photo of ${place.name}`;
     image.hidden = false;
-    image.onerror = () => { image.hidden = true; };
+    fallback.hidden = true;
+    image.onerror = () => {
+      image.hidden = true;
+      fallback.hidden = false;
+      fallback.textContent = "Finding another destination photo…";
+    };
   }
 
   async function loadGalleryPreview(place) {
     if (!placeIdPattern.test(place.id || "")) return;
     try {
-      const result = await requestJson(`/api/locations/${encodeURIComponent(place.id)}/gallery`);
+      const result = await window.WseGalleryPreview?.load(place.id);
       if (state.selectedPlace?.id !== place.id) return;
-      const preview = result.photos?.find(photo => photo.featured) || result.photos?.[0];
-      if (!preview) return;
-      if (!place.image) {
-        const image = $("map-place-image");
-        image.src = preview.thumbnailUrl;
-        image.alt = preview.description || preview.title;
-        image.hidden = false;
-        image.onerror = () => { image.hidden = true; };
+      if (!result) return;
+      const image = $("map-place-image");
+      const fallback = $("map-place-image-fallback");
+      const photos = [...(result.photos || []), ...(result.displayPhotos || [])];
+      window.WseGalleryPreview?.applyPhotoFallback(image, fallback, photos, place.name);
+      if (result.summary?.verified) $("map-place-photos").textContent = `View photos (${result.summary.verified})`;
+      else if (photos.length) $("map-place-photos").textContent = "View photos";
+      else if (image.hidden) {
+        fallback.hidden = false;
+        fallback.textContent = "No destination photograph found";
       }
-      $("map-place-photos").textContent = `View photos (${result.summary.verified})`;
     } catch (error) {
-      console.warn("Could not load the verified map photo preview:", error.message);
+      console.warn("Could not load a destination photo preview:", error.message);
+      if (state.selectedPlace?.id === place.id && $("map-place-image").hidden) {
+        $("map-place-image-fallback").hidden = false;
+        $("map-place-image-fallback").textContent = "Destination photo unavailable";
+      }
     }
   }
 

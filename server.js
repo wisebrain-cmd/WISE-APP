@@ -755,6 +755,22 @@ function galleryPhotoFromRow(row) {
   };
 }
 
+function displayPhotoFromRow(row) {
+  return {
+    imageUrl: row.imageUrl,
+    thumbnailUrl: row.thumbnailUrl,
+    title: row.title,
+    description: row.description || "",
+    photographer: row.photographer || "",
+    sourceName: row.sourceName || "Wikimedia Commons",
+    sourceUrl: row.sourceUrl,
+    license: row.license,
+    licenseUrl: row.licenseUrl,
+    distanceMeters: Number(row.distanceMeters || 0),
+    matchType: row.matchType || "name-match"
+  };
+}
+
 async function getGalleryDestination(locationId) {
   const catalogPlace = mapCatalog.find(place => place.id === locationId);
   if (catalogPlace) return catalogPlace;
@@ -853,6 +869,57 @@ async function fetchCommonsCandidates(place) {
   gallerySuggestionCache.set(place.id, { photos: unique, expiresAt: Date.now() + 30 * 60 * 1000 });
   if (gallerySuggestionCache.size > 200) gallerySuggestionCache.delete(gallerySuggestionCache.keys().next().value);
   return unique;
+}
+
+function normalizedPhotoText(value) {
+  return stripCommonsMarkup(value, 1000).normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function photoMatchesPlace(photo, place) {
+  const placeName = normalizedPhotoText(place.name);
+  const photoText = normalizedPhotoText(`${photo.title} ${photo.description}`);
+  if (!placeName || !photoText) return false;
+  if (photoText.includes(placeName)) return true;
+  const tokens = placeName.split(/\s+/).filter(token => token.length > 2);
+  return tokens.length > 1 && tokens.every(token => photoText.includes(token));
+}
+
+async function verifyCommonsImage(url) {
+  const imageUrl = safeHttpsUrl(url, ["thumb.wikimedia.org", "upload.wikimedia.org"]);
+  if (!imageUrl) return false;
+  const response = await fetch(imageUrl, {
+    method: "HEAD",
+    headers: { "User-Agent": "WSE-Adventures/1.0 (licensed destination photography)" },
+    signal: AbortSignal.timeout(10000)
+  });
+  return response.ok
+    && Boolean(safeHttpsUrl(response.url, ["thumb.wikimedia.org", "upload.wikimedia.org"]))
+    && response.headers.get("content-type")?.toLocaleLowerCase().startsWith("image/");
+}
+
+async function checkedDisplayPhotos(locationId) {
+  const rows = await dbAll(`SELECT image_hash AS imageHash, image_url AS imageUrl,
+    thumbnail_url AS thumbnailUrl, title, description, photographer, source_url AS sourceUrl,
+    license, license_url AS licenseUrl, distance_meters AS distanceMeters,
+    match_type AS matchType, checked_at AS checkedAt FROM location_display_photos
+    WHERE location_id = ? AND review_status = 'verified'
+    ORDER BY display_order ASC LIMIT 3`, [locationId]);
+  const staleRows = rows.filter(row => {
+    const checkedAt = Date.parse(row.checkedAt);
+    return !Number.isFinite(checkedAt) || Date.now() - checkedAt > 24 * 60 * 60 * 1000;
+  });
+  const brokenHashes = new Set();
+  for (const row of staleRows) {
+    const valid = await verifyCommonsImage(row.thumbnailUrl);
+    await dbRun(`UPDATE location_display_photos SET review_status = ?, checked_at = CURRENT_TIMESTAMP
+      WHERE image_hash = ?`, [valid ? "verified" : "broken", row.imageHash]);
+    if (!valid) brokenHashes.add(row.imageHash);
+  }
+  return rows.filter(row => !brokenHashes.has(row.imageHash));
 }
 
 function cleanPlaceText(value, maximum = 1000) {
@@ -1019,6 +1086,13 @@ const photoSearchLimiter = createRateLimiter("photo-search", {
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many photo searches. Please wait before trying again." }
+});
+const displayPhotoLimiter = createRateLimiter("display-photo", {
+  windowMs: 15 * 60 * 1000,
+  limit: 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many destination photo lookups. Please wait before trying again." }
 });
 const galleryAdminLimiter = createRateLimiter("gallery-admin", {
   windowMs: 15 * 60 * 1000,
@@ -1290,7 +1364,7 @@ app.get("/api/admin/map-locations", requireLogin, requireAdmin, adminMapLimiter,
 
 app.post("/api/admin/map-locations", requireLogin, requireAdmin, requireCsrf, adminMapLimiter, async (req, res) => {
   try {
-    const place = mapPlacePayload(req.body, { imageOptional: true });
+    const place = mapPlacePayload(req.body, { imageOptional: false });
     const id = `wse-${crypto.randomUUID()}`;
     await dbRun(`INSERT INTO map_locations (id, name, latitude, longitude, category, address, description,
       image_data, website, opening_hours, price, region, tags_json, amenities_json, accessibility_json,
@@ -1385,6 +1459,224 @@ app.get("/api/locations/:locationId/gallery", mapDataLimiter, async (req, res) =
   } catch (error) {
     console.error("Destination gallery load error:", error.message);
     res.status(500).json({ error: "Could not load destination photos." });
+  }
+});
+
+app.get("/api/locations/:locationId/display-photos", displayPhotoLimiter, async (req, res) => {
+  const { locationId } = req.params;
+  if (!locationIdPattern.test(locationId)) return res.status(400).json({ error: "Invalid location identifier." });
+  try {
+    const place = await getGalleryDestination(locationId);
+    if (!place) return res.status(404).json({ error: "Destination is not available." });
+
+    const localPhotos = [];
+    if (locationId.startsWith("wse-")) {
+      const managed = await dbGet("SELECT image_data AS imageData FROM map_locations WHERE id = ? AND is_active = 1", [locationId]);
+      if (managed?.imageData) {
+        localPhotos.push({
+          imageUrl: managed.imageData, thumbnailUrl: managed.imageData,
+          title: place.name, sourceName: "WSE Adventures"
+        });
+      }
+    }
+
+    const community = await dbGet("SELECT image_data AS imageData FROM place_photos WHERE location_id = ?", [locationId]);
+    if (community?.imageData) {
+      localPhotos.push({
+        imageUrl: community.imageData, thumbnailUrl: community.imageData,
+        title: place.name, sourceName: "WSE Adventures visitors"
+      });
+    }
+
+    const galleryRows = await dbAll(`SELECT image_url AS imageUrl, thumbnail_url AS thumbnailUrl,
+      title, description, photographer, source_name AS sourceName, source_url AS sourceUrl,
+      license, license_url AS licenseUrl FROM gallery_photos
+      WHERE location_id = ? AND review_status = 'verified'
+      ORDER BY is_featured DESC, display_order ASC, uploaded_at ASC LIMIT 3`, [locationId]);
+
+    let displayRows = await checkedDisplayPhotos(locationId);
+    if (displayRows.length) {
+      res.set("Cache-Control", "public, max-age=3600");
+      return res.json({
+        source: "Wikimedia Commons",
+        photos: [...galleryRows, ...localPhotos, ...displayRows.map(displayPhotoFromRow)]
+      });
+    }
+
+    const candidates = await fetchCommonsCandidates(place);
+    if (!candidates.length) {
+      res.set("Cache-Control", "public, max-age=300");
+      return res.json({
+        source: galleryRows[0]?.sourceName || localPhotos[0]?.sourceName || null,
+        photos: [...galleryRows, ...localPhotos],
+        status: galleryRows.length || localPhotos.length ? "existing-photo-only" : "no-geotagged-photos-found"
+      });
+    }
+    const hashes = [...new Set(candidates.map(photo => photo.imageHash))];
+    const placeholders = hashes.map(() => "?").join(",");
+    const usedRows = await dbAll(`SELECT image_hash AS imageHash FROM gallery_photos
+      WHERE image_hash IN (${placeholders})
+      UNION SELECT image_hash AS imageHash FROM location_display_photos
+      WHERE image_hash IN (${placeholders})`, [...hashes, ...hashes]);
+    const usedHashes = new Set(usedRows.map(row => row.imageHash));
+    const ranked = candidates
+      .filter(photo => !usedHashes.has(photo.imageHash))
+      .sort((left, right) => Number(photoMatchesPlace(right, place)) - Number(photoMatchesPlace(left, place))
+        || left.distanceMeters - right.distanceMeters);
+    const checks = await Promise.allSettled(ranked.slice(0, 8).map(async photo => ({
+      photo,
+      valid: await verifyCommonsImage(photo.thumbnailUrl)
+    })));
+    const verified = checks
+      .filter(result => result.status === "fulfilled" && result.value.valid)
+      .map(result => result.value.photo)
+      .slice(0, 3);
+    if (!verified.length) {
+      const failure = checks.find(result => result.status === "rejected");
+      if (failure) throw failure.reason;
+      res.set("Cache-Control", "public, max-age=300");
+      return res.json({
+        source: galleryRows[0]?.sourceName || localPhotos[0]?.sourceName || null,
+        photos: [...galleryRows, ...localPhotos],
+        status: galleryRows.length || localPhotos.length ? "existing-photo-only" : "no-valid-image-sources"
+      });
+    }
+
+    for (const [displayOrder, photo] of verified.entries()) {
+      await dbRun(`INSERT INTO location_display_photos (
+        image_hash, location_id, image_url, thumbnail_url, title, description, photographer,
+        source_url, license, license_url, latitude, longitude, distance_meters,
+        match_type, review_status, display_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', ?)
+      ON CONFLICT (image_hash) DO NOTHING`, [
+        photo.imageHash, locationId, photo.imageUrl, photo.thumbnailUrl, photo.title, photo.description,
+        photo.photographer, photo.sourceUrl, photo.license, photo.licenseUrl, photo.latitude,
+        photo.longitude, photo.distanceMeters, photoMatchesPlace(photo, place) ? "name-match" : "nearby", displayOrder
+      ]);
+    }
+    displayRows = await dbAll(`SELECT image_url AS imageUrl, thumbnail_url AS thumbnailUrl,
+      title, description, photographer, source_url AS sourceUrl, license, license_url AS licenseUrl,
+      distance_meters AS distanceMeters, match_type AS matchType
+      FROM location_display_photos WHERE location_id = ? AND review_status = 'verified'
+      ORDER BY display_order ASC LIMIT 3`, [locationId]);
+    res.set("Cache-Control", "public, max-age=3600");
+    res.json({
+      source: "Wikimedia Commons",
+      photos: [...galleryRows, ...localPhotos, ...displayRows.map(displayPhotoFromRow)]
+    });
+  } catch (error) {
+    console.error("Destination display photo lookup error:", error.message);
+    res.status(503).json({ error: "A destination photo could not be resolved right now. Please try again." });
+  }
+});
+
+app.get("/api/admin/location-photo-audit", requireLogin, requireAdmin, galleryAdminLimiter, async (req, res) => {
+  const requestedLimit = Number(req.query.limit);
+  const requestedOffset = Number(req.query.offset);
+  const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(200, requestedLimit) : 100;
+  const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
+  try {
+    const galleryRows = await dbAll(`SELECT location_id AS locationId,
+      SUM(CASE WHEN review_status = 'verified' THEN 1 ELSE 0 END) AS verified,
+      SUM(CASE WHEN review_status = 'broken' THEN 1 ELSE 0 END) AS broken,
+      SUM(CASE WHEN review_status = 'pending' THEN 1 ELSE 0 END) AS pending,
+      COUNT(*) - COUNT(DISTINCT image_hash) AS duplicates
+      FROM gallery_photos GROUP BY location_id`);
+    const displayRows = await dbAll(`SELECT location_id AS locationId,
+      SUM(CASE WHEN review_status = 'verified' THEN 1 ELSE 0 END) AS verified,
+      SUM(CASE WHEN review_status = 'broken' THEN 1 ELSE 0 END) AS broken,
+      SUM(CASE WHEN match_type = 'nearby' AND review_status = 'verified' THEN 1 ELSE 0 END) AS nearby
+      FROM location_display_photos GROUP BY location_id`);
+    const communityRows = await dbAll("SELECT location_id AS locationId FROM place_photos");
+    const managedRows = await dbAll(`SELECT id AS locationId, name,
+      CASE WHEN image_data IS NOT NULL AND image_data <> '' THEN 1 ELSE 0 END AS hasPhoto
+      FROM map_locations WHERE is_active = 1`);
+    const locations = new Map(mapCatalog.map(place => [place.id, {
+      id: place.id,
+      name: place.name,
+      source: place.source || "GeoNames",
+      verifiedGalleryPhotos: 0,
+      brokenGalleryPhotos: 0,
+      pendingGalleryPhotos: 0,
+      duplicateGalleryPhotos: 0,
+      cachedCommonsPhotos: 0,
+      brokenCommonsPhotos: 0,
+      nearbyCommonsPhotos: 0,
+      hasLocalPhoto: false
+    }]));
+    for (const row of managedRows) {
+      if (!locations.has(row.locationId)) locations.set(row.locationId, {
+        id: row.locationId, name: row.name, source: "WSE Adventures",
+        verifiedGalleryPhotos: 0, brokenGalleryPhotos: 0, pendingGalleryPhotos: 0,
+        duplicateGalleryPhotos: 0, cachedCommonsPhotos: 0, brokenCommonsPhotos: 0,
+        nearbyCommonsPhotos: 0, hasLocalPhoto: false
+      });
+      locations.get(row.locationId).hasLocalPhoto = Number(row.hasPhoto) === 1;
+    }
+    for (const row of communityRows) {
+      if (!locations.has(row.locationId)) locations.set(row.locationId, {
+        id: row.locationId, name: row.locationId, source: "Community photo",
+        verifiedGalleryPhotos: 0, brokenGalleryPhotos: 0, pendingGalleryPhotos: 0,
+        duplicateGalleryPhotos: 0, cachedCommonsPhotos: 0, brokenCommonsPhotos: 0,
+        nearbyCommonsPhotos: 0, hasLocalPhoto: true
+      });
+      else locations.get(row.locationId).hasLocalPhoto = true;
+    }
+    for (const row of galleryRows) {
+      if (!locations.has(row.locationId)) locations.set(row.locationId, {
+        id: row.locationId, name: row.locationId, source: "Gallery",
+        verifiedGalleryPhotos: 0, brokenGalleryPhotos: 0, pendingGalleryPhotos: 0,
+        duplicateGalleryPhotos: 0, cachedCommonsPhotos: 0, brokenCommonsPhotos: 0,
+        nearbyCommonsPhotos: 0, hasLocalPhoto: false
+      });
+      const location = locations.get(row.locationId);
+      location.verifiedGalleryPhotos = Number(row.verified || 0);
+      location.brokenGalleryPhotos = Number(row.broken || 0);
+      location.pendingGalleryPhotos = Number(row.pending || 0);
+      location.duplicateGalleryPhotos = Number(row.duplicates || 0);
+    }
+    for (const row of displayRows) {
+      if (!locations.has(row.locationId)) locations.set(row.locationId, {
+        id: row.locationId, name: row.locationId, source: "Wikimedia Commons",
+        verifiedGalleryPhotos: 0, brokenGalleryPhotos: 0, pendingGalleryPhotos: 0,
+        duplicateGalleryPhotos: 0, cachedCommonsPhotos: 0, brokenCommonsPhotos: 0,
+        nearbyCommonsPhotos: 0, hasLocalPhoto: false
+      });
+      const location = locations.get(row.locationId);
+      location.cachedCommonsPhotos = Number(row.verified || 0);
+      location.brokenCommonsPhotos = Number(row.broken || 0);
+      location.nearbyCommonsPhotos = Number(row.nearby || 0);
+    }
+    const items = [...locations.values()].map(location => {
+      const imageCount = location.verifiedGalleryPhotos + location.cachedCommonsPhotos + Number(location.hasLocalPhoto);
+      return {
+        ...location,
+        displayedPhotoSources: imageCount,
+        missingPhotos: Math.max(0, 20 - location.verifiedGalleryPhotos),
+        status: imageCount ? "has-photo" : "missing-photo"
+      };
+    }).sort((left, right) => left.name.localeCompare(right.name));
+    const summary = {
+      locations: items.length,
+      withPhoto: items.filter(item => item.displayedPhotoSources > 0).length,
+      missingPhoto: items.filter(item => item.displayedPhotoSources === 0).length,
+      incompleteGalleries: items.filter(item => item.missingPhotos > 0).length,
+      brokenPhotoRecords: items.reduce((total, item) => total + item.brokenGalleryPhotos + item.brokenCommonsPhotos, 0),
+      duplicateGalleryPhotos: items.reduce((total, item) => total + item.duplicateGalleryPhotos, 0),
+      nearbyCommonsPhotos: items.reduce((total, item) => total + item.nearbyCommonsPhotos, 0)
+    };
+    res.set("Cache-Control", "no-store");
+    res.json({
+      scope: "catalog, active managed destinations, and locations with stored photo records",
+      validation: "Stored record status snapshot; Commons URLs are rechecked when their destination photos are resolved.",
+      summary,
+      limit,
+      offset,
+      items: items.slice(offset, offset + limit)
+    });
+  } catch (error) {
+    console.error("Location photo audit error:", error.message);
+    res.status(500).json({ error: "Could not audit destination photos." });
   }
 });
 

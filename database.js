@@ -69,6 +69,26 @@ const postgresSchema = [
     owner_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS location_display_photos (
+    image_hash TEXT PRIMARY KEY,
+    location_id TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    thumbnail_url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    photographer TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL,
+    license TEXT NOT NULL,
+    license_url TEXT NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    distance_meters INTEGER NOT NULL,
+    match_type TEXT NOT NULL CHECK (match_type IN ('name-match', 'nearby')),
+    review_status TEXT NOT NULL DEFAULT 'verified' CHECK (review_status IN ('verified', 'broken')),
+    display_order INTEGER NOT NULL DEFAULT 0,
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS location_display_photos_location_order ON location_display_photos(location_id, review_status, display_order)`,
   `CREATE TABLE IF NOT EXISTS gallery_photos (
     id TEXT PRIMARY KEY,
     location_id TEXT NOT NULL,
@@ -277,6 +297,16 @@ function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, admin
     )`);
     const placePhotoColumns = sqlite.exec("PRAGMA table_info(place_photos)")[0]?.values.map(row => row[1]) || [];
     if (!placePhotoColumns.includes("owner_user_id")) sqlite.run("ALTER TABLE place_photos ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS location_display_photos (
+      image_hash TEXT PRIMARY KEY, location_id TEXT NOT NULL, image_url TEXT NOT NULL, thumbnail_url TEXT NOT NULL,
+      title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', photographer TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL, license TEXT NOT NULL, license_url TEXT NOT NULL,
+      latitude REAL NOT NULL, longitude REAL NOT NULL, distance_meters INTEGER NOT NULL,
+      match_type TEXT NOT NULL CHECK (match_type IN ('name-match', 'nearby')),
+      review_status TEXT NOT NULL DEFAULT 'verified' CHECK (review_status IN ('verified', 'broken')),
+      display_order INTEGER NOT NULL DEFAULT 0, checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run("CREATE INDEX IF NOT EXISTS location_display_photos_location_order ON location_display_photos(location_id, review_status, display_order)");
     sqlite.run(`CREATE TABLE IF NOT EXISTS gallery_photos (
       id TEXT PRIMARY KEY, location_id TEXT NOT NULL, image_url TEXT NOT NULL, thumbnail_url TEXT NOT NULL,
       storage_key TEXT, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', photographer TEXT NOT NULL DEFAULT '',
