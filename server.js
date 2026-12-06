@@ -1388,6 +1388,23 @@ app.get("/api/locations/:locationId/gallery", mapDataLimiter, async (req, res) =
   }
 });
 
+app.get("/api/locations/review-summaries", mapDataLimiter, async (req, res) => {
+  try {
+    const rows = await dbAll(`SELECT location_id AS locationId, COUNT(*) AS reviewCount,
+      ROUND(AVG(rating), 1) AS averageRating
+      FROM place_reviews GROUP BY location_id`);
+    const summaries = Object.fromEntries(rows.map(row => [row.locationId, {
+      reviewCount: Number(row.reviewCount),
+      averageRating: row.averageRating === null ? null : Number(row.averageRating)
+    }]));
+    res.set("Cache-Control", "public, max-age=60");
+    res.json({ summaries });
+  } catch (error) {
+    console.error("Location review summary error:", error.message);
+    res.status(500).json({ error: "Could not load location ratings." });
+  }
+});
+
 app.get("/api/admin/galleries", requireLogin, requireAdmin, galleryAdminLimiter, async (req, res) => {
   try {
     const search = cleanPlaceText(req.query.q, 120).toLocaleLowerCase();

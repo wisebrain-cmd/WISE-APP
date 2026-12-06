@@ -18,6 +18,7 @@
   const directionsPanel = $("map-directions-panel");
   const nearbyPanel = $("map-nearby-panel");
   const mapTypeSelect = $("map-type");
+  let resultPhotoObserver = null;
   const state = {
     config: null,
     map: null,
@@ -239,6 +240,20 @@
   }
 
   function renderResults(places, host, emptyNode) {
+    resultPhotoObserver?.disconnect();
+    resultPhotoObserver = "IntersectionObserver" in window
+      ? new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const image = entry.target.querySelector("img");
+          const fallback = entry.target.querySelector(".destination-image-fallback");
+          const badge = entry.target.querySelector(".destination-gallery-badge");
+          const place = entry.target._galleryPlace;
+          resultPhotoObserver.unobserve(entry.target);
+          if (place && image?.hidden) window.WseGalleryPreview?.apply(place, image, badge, fallback);
+        }
+      }, { root: host.closest(".map-explorer, .map-flyout") || host, rootMargin: "160px" })
+      : null;
     host.replaceChildren();
     const unique = [...new Map(places.map(place => [place.id, place])).values()]
       .filter(place => place && place.id && validPoint(place.latitude, place.longitude))
@@ -256,12 +271,33 @@
       button.type = "button";
       button.className = "map-result-card";
       button.addEventListener("click", () => selectPlace(place));
-      if (place.image) {
-        const image = document.createElement("img");
-        image.src = place.image;
-        image.alt = "";
-        image.loading = "lazy";
-        button.append(image);
+      const media = document.createElement("span");
+      media.className = "map-result-media";
+      const image = document.createElement("img");
+      image.alt = "";
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.hidden = true;
+      const fallback = document.createElement("span");
+      fallback.className = "destination-image-fallback";
+      fallback.textContent = "Destination photo";
+      const badge = document.createElement("span");
+      badge.className = "destination-gallery-badge";
+      badge.hidden = true;
+      media.append(image, fallback, badge);
+      const currentImage = place.image || place.imageData;
+      if (typeof currentImage === "string"
+        && (currentImage.startsWith("https://") || currentImage.startsWith("http://")
+          || /^data:image\/(?:png|jpeg|webp);base64,/i.test(currentImage))) {
+        image.src = currentImage;
+        image.alt = `Photo of ${place.name}`;
+        image.hidden = false;
+        fallback.hidden = true;
+        image.addEventListener("error", () => {
+          image.hidden = true;
+          fallback.hidden = false;
+          fallback.textContent = "Photo temporarily unavailable";
+        }, { once: true });
       }
       const copy = document.createElement("span");
       copy.className = "map-result-copy";
@@ -270,8 +306,20 @@
       const summary = document.createElement("small");
       summary.textContent = [place.category || "Destination", place.region || place.country || ""].filter(Boolean).join(" · ");
       copy.append(name, summary);
-      button.append(copy);
+      if (place.description) {
+        const description = document.createElement("small");
+        description.className = "map-result-description";
+        description.textContent = place.description;
+        copy.append(description);
+      }
+      button.append(media, copy);
       host.append(button);
+      if (resultPhotoObserver && image.hidden) {
+        media._galleryPlace = place;
+        resultPhotoObserver.observe(media);
+      } else if (!resultPhotoObserver && image.hidden) {
+        window.WseGalleryPreview?.apply(place, image, badge, fallback);
+      }
     }
   }
 
@@ -329,11 +377,13 @@
       if (state.selectedPlace?.id !== place.id) return;
       const preview = result.photos?.find(photo => photo.featured) || result.photos?.[0];
       if (!preview) return;
-      const image = $("map-place-image");
-      image.src = preview.thumbnailUrl;
-      image.alt = preview.description || preview.title;
-      image.hidden = false;
-      image.onerror = () => { image.hidden = true; };
+      if (!place.image) {
+        const image = $("map-place-image");
+        image.src = preview.thumbnailUrl;
+        image.alt = preview.description || preview.title;
+        image.hidden = false;
+        image.onerror = () => { image.hidden = true; };
+      }
       $("map-place-photos").textContent = `View photos (${result.summary.verified})`;
     } catch (error) {
       console.warn("Could not load the verified map photo preview:", error.message);

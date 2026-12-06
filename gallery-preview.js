@@ -5,11 +5,16 @@
 
   async function load(destinationId) {
     if (!cache.has(destinationId)) {
-      cache.set(destinationId, fetch(`/api/locations/${encodeURIComponent(destinationId)}/gallery`)
+      const request = fetch(`/api/locations/${encodeURIComponent(destinationId)}/gallery`)
         .then(async response => {
           if (!response.ok) throw new Error("Gallery preview unavailable.");
           return response.json();
-        }));
+        })
+        .catch(error => {
+          cache.delete(destinationId);
+          throw error;
+        });
+      cache.set(destinationId, request);
     }
     return cache.get(destinationId);
   }

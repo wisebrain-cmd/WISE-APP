@@ -34,6 +34,13 @@
       <h1 id="places-title">Find a place to go</h1>
       <p>Browse every city in our global map catalog and mapped attractions you have explored. Choose a place to see photos, current weather, and visitor feedback.</p>
     </section>
+    <section class="featured-places" aria-labelledby="featured-places-heading">
+      <div class="featured-places-heading">
+        <div><p class="section-kicker">Handpicked escapes</p><h2 id="featured-places-heading">Popular destinations</h2></div>
+        <a href="/gallery">Explore the photo gallery</a>
+      </div>
+      <div id="featured-places-grid" class="featured-places-grid"></div>
+    </section>
     <section class="places-browser" aria-label="Mapped place directory">
       <div class="places-controls">
         <label class="places-search">
@@ -41,18 +48,24 @@
           <input id="places-search" type="search" autocomplete="off" placeholder="City, country, or attraction" aria-controls="places-list">
         </label>
         <label class="places-type">
+          <span>City or area</span>
+          <input id="places-city" type="search" autocomplete="off" placeholder="Filter by city">
+        </label>
+        <label class="places-type">
+          <span>Category</span>
+          <select id="places-category"><option value="">All categories</option></select>
+        </label>
+        <label class="places-type">
           <span>Place type</span>
           <select id="places-type"><option value="all">All places</option><option value="city">Cities</option><option value="attraction">Mapped attractions</option></select>
         </label>
         <label class="places-country">
-          <span>Country</span>
-          <select id="places-country">
-            <option value="">All countries</option>
-          </select>
+          <span>Region or country</span>
+          <select id="places-country"><option value="">All regions</option></select>
         </label>
         <label class="places-sort">
-          <span>Sort by</span>
-          <select id="places-sort"><option value="name-asc">Name, A to Z</option><option value="name-desc">Name, Z to A</option><option value="population">Population</option></select>
+          <span>Sort destinations</span>
+          <select id="places-sort"><option value="population">Popularity</option><option value="rating">Top rated</option><option value="price">Price, low to high</option><option value="name-asc">Name, A to Z</option><option value="name-desc">Name, Z to A</option></select>
         </label>
       </div>
       <p id="places-count" class="places-count" role="status" aria-live="polite">Loading places…</p>
@@ -77,6 +90,7 @@
   <footer class="site-footer"><div class="site-footer-inner"><span>WSE Adventures · Find your next place to go.</span><div class="site-footer-links"><a href="/gallery">Gallery</a><a href="/saved">Saved places</a></div></div></footer>
   <script src="/preferences.js"></script>
   <script src="/destinations.js"></script>
+  <script src="/gallery-preview.js"></script>
   <script src="/discovery.js"></script>
   <script src="/places.js"></script>
 </body>

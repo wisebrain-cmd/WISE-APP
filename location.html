@@ -38,9 +38,24 @@
         <h1 id="location-name"></h1>
         <p id="location-meta"></p>
         <a id="location-map-link" class="location-map-link">View on the map</a>
+        <a href="#destination-photos" class="location-map-link">View gallery</a>
+        <a id="location-directions-link" class="location-map-link" target="_blank" rel="noreferrer">Get directions</a>
+        <a id="location-website-link" class="location-map-link" target="_blank" rel="noreferrer" hidden>Official website or booking</a>
         <div class="location-share-actions">
           <button id="location-save-button" type="button" data-save-place>Save place</button>
           <button id="location-share-button" type="button" data-share-place>Share destination</button>
+        </div>
+      </section>
+      <section id="location-description-panel" class="location-panel location-description-panel" aria-labelledby="location-description-heading" hidden>
+        <div class="location-panel-content">
+          <p class="section-kicker">Know before you go</p>
+          <h2 id="location-description-heading">About this place</h2>
+          <p id="location-description"></p>
+          <dl id="location-extra-facts" class="location-extra-facts"></dl>
+          <div id="location-activities" class="location-activities" hidden>
+            <h3>Activities and amenities</h3>
+            <ul id="location-activities-list"></ul>
+          </div>
         </div>
       </section>
       <div class="location-grid">
@@ -94,6 +109,22 @@
         </div>
         <div id="destination-gallery-grid" class="destination-gallery-grid"></div>
         <p id="gallery-empty" class="panel-status" hidden>No verified gallery photographs are available yet. The destination image above remains available when a sourced photo can be found.</p>
+      </section>
+      <section class="location-panel nearby-panel" aria-labelledby="nearby-heading">
+        <div class="location-panel-content">
+          <p class="section-kicker">Make a day of it</p>
+          <h2 id="nearby-heading">Nearby attractions</h2>
+          <p class="panel-status">Discover mapped places within about 5 km. Results depend on available OpenStreetMap data.</p>
+          <button id="nearby-load" type="button" class="secondary-button">Show nearby attractions</button>
+          <p id="nearby-status" class="panel-status" role="status" aria-live="polite"></p>
+          <ul id="nearby-list" class="nearby-list"></ul>
+        </div>
+      </section>
+      <section id="related-panel" class="related-panel" aria-labelledby="related-heading" hidden>
+        <div class="location-gallery-heading">
+          <div><p class="section-kicker">Keep exploring</p><h2 id="related-heading">Related destinations</h2></div>
+        </div>
+        <div id="related-destinations" class="related-destinations"></div>
       </section>
       <section class="location-panel reviews-panel" aria-labelledby="reviews-heading">
         <div class="location-panel-content">

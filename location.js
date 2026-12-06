@@ -253,6 +253,168 @@ function renderReviews(result) {
   }
 }
 
+function addDetailFact(list, label, value) {
+  if (!value) return;
+  const row = document.createElement("div");
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const detail = document.createElement("dd");
+  detail.textContent = String(value);
+  row.append(term, detail);
+  list.append(row);
+}
+
+function renderPlaceInformation() {
+  const curated = (window.WSE_DESTINATIONS || []).find(destination => destination.id === place.id);
+  const description = place.description || curated?.description || "";
+  const panel = document.getElementById("location-description-panel");
+  const descriptionNode = document.getElementById("location-description");
+  const facts = document.getElementById("location-extra-facts");
+  facts.replaceChildren();
+  addDetailFact(facts, "Address", place.address);
+  addDetailFact(facts, "Region", place.region || countryName(place.countryCode) || place.country);
+  addDetailFact(facts, "Opening hours", place.openingHours);
+  addDetailFact(facts, "Price", place.price);
+  descriptionNode.textContent = description;
+  panel.hidden = !description && !facts.childElementCount
+    && !place.amenities?.length && !place.activities?.length;
+
+  const activityHost = document.getElementById("location-activities");
+  const activityList = document.getElementById("location-activities-list");
+  const activities = [...new Set([...(place.activities || []), ...(place.amenities || []), ...(place.tags || [])]
+    .filter(value => typeof value === "string" && value.trim()).map(value => value.trim()))].slice(0, 12);
+  activityList.replaceChildren();
+  for (const activity of activities) {
+    const item = document.createElement("li");
+    item.textContent = activity.replaceAll("_", " ");
+    activityList.append(item);
+  }
+  activityHost.hidden = activities.length === 0;
+  panel.hidden = !description && !facts.childElementCount && activities.length === 0;
+
+  const directions = document.getElementById("location-directions-link");
+  const directionsUrl = new URL("https://www.google.com/maps/dir/");
+  directionsUrl.searchParams.set("api", "1");
+  directionsUrl.searchParams.set("destination", `${place.latitude},${place.longitude}`);
+  directions.href = directionsUrl.href;
+
+  const website = document.getElementById("location-website-link");
+  let websiteUrl;
+  try {
+    websiteUrl = new URL(place.website);
+    if (!["http:", "https:"].includes(websiteUrl.protocol) || websiteUrl.username || websiteUrl.password) websiteUrl = null;
+  } catch {
+    websiteUrl = null;
+  }
+  if (websiteUrl) {
+    website.href = websiteUrl.href;
+    website.hidden = false;
+  } else {
+    website.removeAttribute("href");
+    website.hidden = true;
+  }
+}
+
+function renderRelatedDestinations() {
+  const related = document.getElementById("related-panel");
+  const host = document.getElementById("related-destinations");
+  const current = (window.WSE_DESTINATIONS || []).find(destination => destination.id === place.id);
+  if (!current) {
+    related.hidden = true;
+    return;
+  }
+  const candidates = (window.WSE_DESTINATIONS || []).filter(destination => destination.id !== place.id
+    && (destination.region === current.region
+      || destination.countryCode === current.countryCode
+      || destination.bestFor.some(value => current.bestFor.includes(value))))
+    .slice(0, 3);
+  host.replaceChildren();
+  for (const destination of candidates) {
+    const card = document.createElement("article");
+    card.className = "related-destination-card";
+    const link = document.createElement("a");
+    link.href = `/places/${encodeURIComponent(destination.id)}`;
+    link.className = "related-destination-image";
+    const image = document.createElement("img");
+    image.alt = "";
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.hidden = true;
+    const fallback = document.createElement("span");
+    fallback.textContent = "Destination photo";
+    const badge = document.createElement("span");
+    badge.hidden = true;
+    link.append(image, fallback, badge);
+    window.WseGalleryPreview?.apply(destination, image, badge, fallback);
+    const name = document.createElement("h3");
+    name.textContent = destination.name;
+    const meta = document.createElement("p");
+    meta.textContent = `${destination.country} · ${destination.region}`;
+    card.append(link, name, meta);
+    host.append(card);
+  }
+  related.hidden = candidates.length === 0;
+}
+
+function setupNearbyAttractions() {
+  const button = document.getElementById("nearby-load");
+  const status = document.getElementById("nearby-status");
+  const list = document.getElementById("nearby-list");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    status.textContent = "Searching nearby places…";
+    list.replaceChildren();
+    try {
+      const latitudeDelta = .045;
+      const longitudeDelta = Math.min(1.5, .045 / Math.max(.03, Math.cos(place.latitude * Math.PI / 180)));
+      const bounds = [
+        Math.max(-84.95, place.latitude - latitudeDelta),
+        Math.max(-179.95, place.longitude - longitudeDelta),
+        Math.min(84.95, place.latitude + latitudeDelta),
+        Math.min(179.95, place.longitude + longitudeDelta)
+      ].join(",");
+      const response = await fetch(`/api/locations/nearby?bbox=${encodeURIComponent(bounds)}`);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Nearby attractions are temporarily unavailable.");
+      const nearby = (result.locations || []).filter(item => item.id !== place.id
+        && Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
+        .map(item => {
+          const radians = Math.PI / 180;
+          const dLat = (item.latitude - place.latitude) * radians;
+          const dLng = (item.longitude - place.longitude) * radians;
+          const distance = 6371 * 2 * Math.asin(Math.sqrt(
+            Math.sin(dLat / 2) ** 2 + Math.cos(place.latitude * radians)
+            * Math.cos(item.latitude * radians) * Math.sin(dLng / 2) ** 2
+          ));
+          return { ...item, distance };
+        })
+        .filter(item => item.distance <= 5.5)
+        .sort((left, right) => left.distance - right.distance)
+        .slice(0, 6);
+      if (!nearby.length) {
+        status.textContent = "No nearby attractions were found in the available map data.";
+        return;
+      }
+      for (const item of nearby) {
+        const row = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = `/places/${encodeURIComponent(item.id)}`;
+        link.textContent = item.name;
+        link.addEventListener("click", () => cacheSelectedPlace(item));
+        const meta = document.createElement("span");
+        meta.textContent = `${item.category || "Attraction"} · ${item.distance.toFixed(1)} km`;
+        row.append(link, meta);
+        list.append(row);
+      }
+      status.textContent = `${nearby.length} nearby place${nearby.length === 1 ? "" : "s"} found.`;
+    } catch (error) {
+      status.textContent = error.message || "Nearby attractions are temporarily unavailable.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 async function loadReviews() {
   reviewEmpty.textContent = "Loading visitor feedback…";
   reviewEmpty.hidden = false;
@@ -397,11 +559,16 @@ async function initialize() {
     document.title = `${place.name}${country ? `, ${country}` : ""} · WSE Adventures`;
     document.getElementById("location-name").textContent = place.name;
     document.getElementById("location-country").textContent = country || place.category || "Mapped place";
-    document.getElementById("location-meta").textContent = place.source === "OpenStreetMap"
-      ? `${place.category || "Mapped attraction"} · OpenStreetMap`
-      : place.source === "WSE Adventures"
-        ? `${place.category || "Destination"} · WSE Adventures`
-        : `Population ${Number(place.population || 0).toLocaleString()} · GeoNames`;
+    const meta = [
+      place.category || (place.id.startsWith("geonames-") ? "City" : "Destination"),
+      place.region || countryName(place.countryCode) || place.country,
+      place.source || (place.id.startsWith("geonames-") ? "GeoNames" : "")
+    ].filter(Boolean);
+    if (place.population) meta.push(`Population ${Number(place.population).toLocaleString()}`);
+    document.getElementById("location-meta").textContent = meta.join(" · ");
+    renderPlaceInformation();
+    renderRelatedDestinations();
+    setupNearbyAttractions();
     const mapLink = document.getElementById("location-map-link");
     mapLink.href = `/map?destination=${encodeURIComponent(place.id)}`;
     const saveButton = document.getElementById("location-save-button");

@@ -27,6 +27,98 @@
   object-fit: cover;
 }
 
+.location-photo-frame img[hidden] {
+  display: none;
+}
+
+.location-heading {
+  position: relative;
+  border-bottom: 1px solid #e6e8df;
+  padding: 1.2rem 0 1.5rem;
+}
+
+.location-heading > p#location-meta {
+  color: #64705e;
+  font-size: .9rem;
+}
+
+.location-map-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  margin: .25rem .4rem .5rem 0;
+  border: 1px solid #d5ccbf;
+  border-radius: 999px;
+  padding: .45rem .8rem;
+  text-decoration: none;
+}
+
+.location-map-link:hover {
+  background: #f1f5ee;
+}
+
+.location-description-panel {
+  margin: 0 0 1rem;
+}
+
+#location-description {
+  color: #5a4f44;
+  line-height: 1.7;
+}
+
+.location-extra-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: .75rem;
+  margin-top: 1rem;
+}
+
+.location-extra-facts div {
+  min-width: 0;
+  border-radius: 12px;
+  padding: .75rem;
+  background: #f5f6f1;
+}
+
+.location-extra-facts dt {
+  color: #71695e;
+  font-size: .76rem;
+  font-weight: 700;
+}
+
+.location-extra-facts dd {
+  margin-top: .2rem;
+  color: #25251f;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.location-activities {
+  margin-top: 1.2rem;
+}
+
+.location-activities h3 {
+  margin-bottom: .6rem;
+  color: #25251f;
+  font-size: 1rem;
+}
+
+.location-activities ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  list-style: none;
+}
+
+.location-activities li {
+  border: 1px solid #dce5d8;
+  border-radius: 999px;
+  padding: .4rem .7rem;
+  background: #f5f7f1;
+  color: #455843;
+  font-size: .82rem;
+}
+
 .photo-placeholder {
   color: #66815e;
   font-size: 4rem;
@@ -204,6 +296,124 @@
   margin-top: 1rem;
 }
 
+.nearby-panel {
+  margin: 1rem 0;
+}
+
+.nearby-panel .secondary-button {
+  min-height: 42px;
+  border: 1px solid #345439;
+  border-radius: 999px;
+  padding: .55rem .9rem;
+  color: #345439;
+  background: #fffefa;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.nearby-panel .secondary-button:hover {
+  background: #f1f5ee;
+}
+
+.nearby-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: .65rem;
+  margin-top: .8rem;
+  list-style: none;
+}
+
+.nearby-list li {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+  border: 1px solid #e6e8df;
+  border-radius: 12px;
+  padding: .8rem;
+  background: #fffefa;
+}
+
+.nearby-list a {
+  color: #345439;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.nearby-list a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nearby-list span {
+  color: #71695e;
+  font-size: .8rem;
+}
+
+.related-panel {
+  margin: 1.25rem 0;
+  border: 1px solid #e6e8df;
+  border-radius: 20px;
+  padding: clamp(1rem, 3vw, 2rem);
+  background: #fffefa;
+}
+
+.related-panel .location-gallery-heading h2 {
+  margin: 0;
+  color: #25251f;
+  font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 500;
+}
+
+.related-destinations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .9rem;
+}
+
+.related-destination-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e6e8df;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.related-destination-image {
+  position: relative;
+  display: block;
+  height: 150px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #dce5d6, #f3eadc);
+}
+
+.related-destination-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .24s ease;
+}
+
+.related-destination-card:hover img {
+  transform: scale(1.035);
+}
+
+.related-destination-card h3,
+.related-destination-card p {
+  margin: .6rem .75rem;
+}
+
+.related-destination-card h3 {
+  color: #25251f;
+  font-size: 1rem;
+}
+
+.related-destination-card p {
+  color: #71695e;
+  font-size: .8rem;
+}
+
 @media (min-width: 760px) {
   .location-photo-panel {
     grid-template-columns: minmax(0, 1fr) minmax(250px, .8fr);
@@ -252,4 +462,83 @@
     align-items: flex-start;
     flex-direction: column;
   }
+
+  .related-destinations {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .related-destinations {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .related-destination-image img {
+    transition: none;
+  }
+}
+
+html[data-theme="dark"] .location-heading h1,
+html[data-theme="dark"] .location-gallery-heading h2,
+html[data-theme="dark"] .location-panel h2,
+html[data-theme="dark"] .location-activities h3,
+html[data-theme="dark"] .related-panel h2,
+html[data-theme="dark"] .related-destination-card h3 {
+  color: #f2eee6;
+}
+
+html[data-theme="dark"] .location-heading > p#location-meta,
+html[data-theme="dark"] #location-description,
+html[data-theme="dark"] .location-reviews p,
+html[data-theme="dark"] .review-summary,
+html[data-theme="dark"] .nearby-panel .panel-status,
+html[data-theme="dark"] .nearby-list span,
+html[data-theme="dark"] .related-destination-card p,
+html[data-theme="dark"] .photo-credit,
+html[data-theme="dark"] .form-help {
+  color: #d3ccbd;
+}
+
+html[data-theme="dark"] .location-map-link,
+html[data-theme="dark"] .nearby-list a,
+html[data-theme="dark"] .form-help a,
+html[data-theme="dark"] .photo-credit a {
+  color: #a8c9ef;
+}
+
+html[data-theme="dark"] .location-extra-facts div,
+html[data-theme="dark"] .nearby-list li,
+html[data-theme="dark"] .related-destination-card {
+  border-color: #465444;
+  background: #252a24;
+}
+
+html[data-theme="dark"] .location-extra-facts dt {
+  color: #d3ccbd;
+}
+
+html[data-theme="dark"] .location-extra-facts dd {
+  color: #f2eee6;
+}
+
+html[data-theme="dark"] .location-activities li,
+html[data-theme="dark"] .nearby-panel .secondary-button {
+  border-color: #596452;
+  background: #30352e;
+  color: #d3ddc9;
+}
+
+html[data-theme="dark"] .location-gallery,
+html[data-theme="dark"] .related-panel,
+html[data-theme="dark"] .location-panel {
+  border-color: #465444;
+  background: #252a24;
+  color: #f2eee6;
+}
+
+html[data-theme="dark"] .destination-gallery-photo,
+html[data-theme="dark"] .related-destination-image {
+  background: #30352e;
 }
