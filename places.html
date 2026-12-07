@@ -4,8 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Browse mapped WSE Adventures destinations and discover place details, photos, and local weather.">
+  <meta name="theme-color" content="#062B3A">
   <title>Browse places · WSE Adventures</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="/brand.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
   <link rel="stylesheet" href="/places.css">
@@ -15,7 +19,7 @@
 <body data-page="places">
   <header class="site-header">
     <nav class="site-nav" id="site-nav" aria-label="Main navigation">
-      <a class="nav-title" href="/" aria-label="WSE Adventures home"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="m15.5 8.5-2.3 4.7-4.7 2.3 2.3-4.7z"></path></svg></span><span>WSE Adventures</span></a>
+      <a class="nav-title" href="/" aria-label="WSE Adventures home"><img class="brand-logo" src="/assets/brand/wse-adventures-light.svg" alt="WSE ADVENTURES"></a>
       <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Explore</button>
       <div class="primary-nav" id="primary-nav">
         <a href="/map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
@@ -87,7 +91,7 @@
     <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
     <a href="/agents" id="mobile-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>Plan</a>
   </nav>
-  <footer class="site-footer"><div class="site-footer-inner"><span>WSE Adventures · Find your next place to go.</span><div class="site-footer-links"><a href="/gallery">Gallery</a><a href="/saved">Saved places</a></div></div></footer>
+  <footer class="site-footer"><div class="site-footer-inner"><div class="footer-brand"><img class="footer-brand-logo" src="/assets/brand/wse-adventures-secondary.svg" alt="WSE ADVENTURES"><span>Find your next place to go.</span></div><div class="site-footer-links"><a href="/gallery">Gallery</a><a href="/saved">Saved places</a></div></div></footer>
   <script src="/preferences.js"></script>
   <script src="/destinations.js"></script>
   <script src="/gallery-preview.js"></script>

@@ -62,7 +62,13 @@ async function request(method, url, body, extra = {}) {
 
 async function main() {
   for (const route of [
-    "/", "/login.html", "/favicon.ico", "/favicon.svg", "/styles.css", "/script.js", "/destinations.js", "/discovery.js", "/discovery.css", "/seasonal-campaigns.json", "/gallery", "/gallery.js", "/saved", "/saved.js", "/map-ui.js", "/places", "/places.css", "/places.js",
+    "/", "/login.html", "/favicon.ico", "/favicon.svg", "/site.webmanifest", "/brand.css",
+    "/assets/brand/wse-adventures-primary.svg", "/assets/brand/wse-adventures-light.svg",
+    "/assets/brand/wse-adventures-dark.svg", "/assets/brand/wse-adventures-secondary.svg",
+    "/assets/brand/app-icon.svg", "/assets/brand/app-icon-maskable.svg",
+    "/assets/brand/app-icon-192.png", "/assets/brand/app-icon-512.png",
+    "/assets/brand/app-icon-maskable-512.png", "/assets/brand/apple-touch-icon.png",
+    "/styles.css", "/script.js", "/destinations.js", "/discovery.js", "/discovery.css", "/seasonal-campaigns.json", "/gallery", "/gallery.js", "/saved", "/saved.js", "/map-ui.js", "/places", "/places.css", "/places.js",
     "/location.css", "/location.js", "/safe-redirect.js", "/maplibre-loader.mjs", "/locations.json",
     "/vendor/leaflet.css", "/vendor/leaflet.js", "/vendor/markercluster.css",
     "/vendor/markercluster-default.css", "/vendor/markercluster.js", "/vendor/maplibre-gl.css",
