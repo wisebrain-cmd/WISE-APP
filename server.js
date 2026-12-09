@@ -738,13 +738,20 @@ function mapLocationFromRow(row, includeImage = false) {
     openingHours: row.openingHours || "",
     price: row.price || "",
     region: row.region || "",
+    country: row.country || "",
+    countryCode: row.countryCode || "",
+    city: row.city || "",
+    continent: row.continent || "",
+    sourceUrl: row.sourceUrl || "",
+    sourceReference: row.sourceReference || "",
+    createdAt: row.createdAt || "",
     tags: parseJsonArray(row.tagsJson),
     amenities: parseJsonArray(row.amenitiesJson),
     accessibility: parseJsonArray(row.accessibilityJson),
     featured: Boolean(row.featured),
     seasonal: Boolean(row.seasonal),
     active: row.isActive === undefined ? true : Boolean(row.isActive),
-    source: "WSE Adventures"
+    source: row.sourceReference ? "Wikidata" : "WSE Adventures"
   };
 }
 
@@ -791,7 +798,9 @@ async function getGalleryDestination(locationId) {
   if (catalogPlace) return catalogPlace;
   if (locationId.startsWith("wse-")) {
     const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
-      region, is_active AS isActive FROM map_locations WHERE id = ?`, [locationId]);
+      region, country, country_code AS countryCode, city, continent, source_url AS sourceUrl,
+      source_ref AS sourceReference, created_at AS createdAt, is_active AS isActive
+      FROM map_locations WHERE id = ?`, [locationId]);
     return row && row.isActive ? mapLocationFromRow(row) : null;
   }
   const cached = osmPlaceCache.get(locationId);
@@ -1056,7 +1065,7 @@ function cleanPlaceText(value, maximum = 1000) {
 
 function mapSearchScore(place, query) {
   const name = String(place.name || "").toLocaleLowerCase();
-  const haystack = `${name} ${place.countryCode || ""} ${place.country || ""} ${place.category || ""} ${place.address || ""}`.toLocaleLowerCase();
+  const haystack = `${name} ${place.countryCode || ""} ${place.country || ""} ${place.city || ""} ${place.continent || ""} ${place.category || ""} ${place.address || ""}`.toLocaleLowerCase();
   if (name === query) return 0;
   if (name.startsWith(query)) return 1;
   if (haystack.includes(query)) return 2;
@@ -1080,12 +1089,14 @@ function mapPlacePayload(input, { imageOptional = true } = {}) {
   const body = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const name = cleanPlaceText(body.name, 160);
   const category = cleanPlaceText(body.category, 40).toLocaleLowerCase();
+  const countryCode = cleanPlaceText(body.countryCode, 3).toLocaleUpperCase();
   const latitude = Number(body.latitude);
   const longitude = Number(body.longitude);
   if (name.length < 2 || !mapCategories.has(category)
     || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
-    || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-    const error = new Error("Enter a name, supported category, and valid latitude and longitude.");
+    || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
+    || (countryCode && !/^[A-Z]{2}$/.test(countryCode))) {
+    const error = new Error("Enter a name, supported category, valid latitude and longitude, and a two-letter country code.");
     error.statusCode = 400;
     throw error;
   }
@@ -1124,6 +1135,10 @@ function mapPlacePayload(input, { imageOptional = true } = {}) {
     openingHours: cleanPlaceText(body.openingHours, 200),
     price: cleanPlaceText(body.price, 120),
     region: cleanPlaceText(body.region, 120),
+    country: cleanPlaceText(body.country, 120),
+    countryCode,
+    city: cleanPlaceText(body.city, 120),
+    continent: cleanPlaceText(body.continent, 80),
     tagsJson: JSON.stringify(arrays.tags),
     amenitiesJson: JSON.stringify(arrays.amenities),
     accessibilityJson: JSON.stringify(arrays.accessibility),
@@ -1315,7 +1330,9 @@ app.get("/api/map/locations", mapDataLimiter, async (req, res) => {
     const boundsValues = boxes.flatMap(([south, west, north, east]) => [south, north, west, east]);
     const managedRows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
       image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE is_active = 1 AND (${clauses.join(" OR ")}) ORDER BY featured DESC, name LIMIT 500`, boundsValues);
     const managed = managedRows.map(row => mapLocationFromRow(row))
       .filter(place => mapBoundsInclude(place, boxes));
@@ -1336,7 +1353,9 @@ app.get("/api/map/locations/:locationId", mapDataLimiter, async (req, res) => {
   try {
     const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
       image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE id = ? AND is_active = 1`, [req.params.locationId]);
     if (!row) return res.status(404).json({ error: "Destination not found." });
     res.set("Cache-Control", "public, max-age=120");
@@ -1356,7 +1375,9 @@ app.get("/api/map/managed", mapDataLimiter, async (req, res) => {
     const totalRow = await dbGet("SELECT COUNT(*) AS total FROM map_locations WHERE is_active = 1");
     const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
       image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE is_active = 1 ORDER BY featured DESC, name LIMIT ? OFFSET ?`, [limit, offset]);
     res.set("Cache-Control", "public, max-age=60");
     res.json({ locations: rows.map(row => mapLocationFromRow(row)), total: Number(totalRow?.total || 0), limit, offset });
@@ -1373,10 +1394,14 @@ app.get("/api/map/suggestions", mapSearchLimiter, async (req, res) => {
     const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
     const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
       image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE is_active = 1 AND (LOWER(name) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?)
-        OR LOWER(address) LIKE LOWER(?) OR LOWER(region) LIKE LOWER(?)) ORDER BY featured DESC, name LIMIT 100`,
-    [pattern, pattern, pattern, pattern]);
+        OR LOWER(address) LIKE LOWER(?) OR LOWER(region) LIKE LOWER(?) OR LOWER(country) LIKE LOWER(?)
+        OR LOWER(country_code) LIKE LOWER(?)
+        OR LOWER(city) LIKE LOWER(?) OR LOWER(continent) LIKE LOWER(?)) ORDER BY featured DESC, name LIMIT 100`,
+    [pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern]);
     const local = [
       ...mapCatalog.map(place => ({ ...place, category: "city", source: "GeoNames" })),
       ...rows.map(row => mapLocationFromRow(row))
@@ -1402,10 +1427,14 @@ app.get("/api/map/search", mapSearchLimiter, async (req, res) => {
     const pattern = `%${cacheKey.replace(/[\\%_]/g, "\\$&")}%`;
     const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
       image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE is_active = 1 AND (LOWER(name) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?)
-        OR LOWER(address) LIKE LOWER(?) OR LOWER(region) LIKE LOWER(?)) ORDER BY featured DESC, name LIMIT 100`,
-    [pattern, pattern, pattern, pattern]);
+        OR LOWER(address) LIKE LOWER(?) OR LOWER(region) LIKE LOWER(?) OR LOWER(country) LIKE LOWER(?)
+        OR LOWER(country_code) LIKE LOWER(?)
+        OR LOWER(city) LIKE LOWER(?) OR LOWER(continent) LIKE LOWER(?)) ORDER BY featured DESC, name LIMIT 100`,
+    [pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern]);
     const local = [
       ...mapCatalog.map(place => ({ ...place, category: "city", source: "GeoNames" })),
       ...rows.map(row => mapLocationFromRow(row))
@@ -1478,12 +1507,15 @@ app.post("/api/map/routes", mapRouteLimiter, async (req, res) => {
 
 app.get("/api/admin/map-locations", requireLogin, requireAdmin, adminMapLimiter, async (req, res) => {
   try {
+    const totalRow = await dbGet("SELECT COUNT(*) AS total FROM map_locations");
     const rows = await dbAll(`SELECT id, name, latitude, longitude, category, address, description,
       image_data IS NOT NULL AS hasImage, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
-      FROM map_locations ORDER BY is_active DESC, featured DESC, name LIMIT 1000`);
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
+      FROM map_locations ORDER BY is_active DESC, featured DESC, name LIMIT 5000`);
     res.set("Cache-Control", "no-store");
-    res.json({ locations: rows.map(row => mapLocationFromRow(row)), categories: [...mapCategories] });
+    res.json({ locations: rows.map(row => mapLocationFromRow(row)), categories: [...mapCategories], total: Number(totalRow?.total || 0) });
   } catch (error) {
     console.error("Admin map locations load error:", error.message);
     res.status(500).json({ error: "Could not load managed map locations." });
@@ -1496,14 +1528,18 @@ app.post("/api/admin/map-locations", requireLogin, requireAdmin, requireCsrf, ad
     const id = `wse-${crypto.randomUUID()}`;
     await dbRun(`INSERT INTO map_locations (id, name, latitude, longitude, category, address, description,
       image_data, website, opening_hours, price, region, tags_json, amenities_json, accessibility_json,
-      featured, seasonal, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+      country, country_code, city, continent, featured, seasonal, is_active)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
       id, place.name, place.latitude, place.longitude, place.category, place.address, place.description,
       place.imageData, place.website, place.openingHours, place.price, place.region, place.tagsJson,
-      place.amenitiesJson, place.accessibilityJson, place.featured, place.seasonal, 1
+      place.amenitiesJson, place.accessibilityJson, place.country, place.countryCode, place.city,
+      place.continent, place.featured, place.seasonal, 1
     ]);
     const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
       image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE id = ?`, [id]);
     res.status(201).json({ place: mapLocationFromRow(row, true) });
   } catch (error) {
@@ -1522,15 +1558,18 @@ app.put("/api/admin/map-locations/:locationId", requireLogin, requireAdmin, requ
     await dbRun(`UPDATE map_locations SET name = ?, latitude = ?, longitude = ?, category = ?, address = ?, description = ?,
       image_data = CASE WHEN ? = 1 THEN NULL WHEN ? = 1 THEN ? ELSE image_data END,
       website = ?, opening_hours = ?, price = ?, region = ?, tags_json = ?, amenities_json = ?, accessibility_json = ?,
+      country = ?, country_code = ?, city = ?, continent = ?,
       featured = ?, seasonal = ?, is_active = COALESCE(?, is_active), updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [
       place.name, place.latitude, place.longitude, place.category, place.address, place.description,
       Number(place.clearImage), Number(imageProvided), place.imageData, place.website, place.openingHours, place.price,
-      place.region, place.tagsJson, place.amenitiesJson, place.accessibilityJson, place.featured, place.seasonal,
-      place.active, id
+      place.region, place.tagsJson, place.amenitiesJson, place.accessibilityJson,
+      place.country, place.countryCode, place.city, place.continent, place.featured, place.seasonal, place.active, id
     ]);
     const row = await dbGet(`SELECT id, name, latitude, longitude, category, address, description,
       image_data AS imageData, website, opening_hours AS openingHours, price, region, tags_json AS tagsJson,
-      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, featured, seasonal, is_active AS isActive
+      amenities_json AS amenitiesJson, accessibility_json AS accessibilityJson, country, country_code AS countryCode,
+      city, continent, source_url AS sourceUrl, source_ref AS sourceReference, created_at AS createdAt,
+      featured, seasonal, is_active AS isActive
       FROM map_locations WHERE id = ?`, [id]);
     res.json({ place: mapLocationFromRow(row, true) });
   } catch (error) {

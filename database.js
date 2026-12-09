@@ -130,6 +130,12 @@ const postgresSchema = [
     tags_json TEXT NOT NULL DEFAULT '[]',
     amenities_json TEXT NOT NULL DEFAULT '[]',
     accessibility_json TEXT NOT NULL DEFAULT '[]',
+    source_ref TEXT,
+    source_url TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    country_code TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    continent TEXT NOT NULL DEFAULT '',
     featured INTEGER NOT NULL DEFAULT 0,
     seasonal INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
@@ -228,6 +234,15 @@ function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, admin
       await client.query("ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'hybrid'");
       await client.query("ALTER TABLE place_photos ADD COLUMN IF NOT EXISTS owner_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL");
       await client.query("ALTER TABLE account_tokens ADD COLUMN IF NOT EXISTS target_email TEXT");
+      await client.query("ALTER TABLE map_locations ADD COLUMN IF NOT EXISTS source_ref TEXT");
+      await client.query("ALTER TABLE map_locations ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE map_locations ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE map_locations ADD COLUMN IF NOT EXISTS country_code TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE map_locations ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE map_locations ADD COLUMN IF NOT EXISTS continent TEXT NOT NULL DEFAULT ''");
+      await client.query("CREATE UNIQUE INDEX IF NOT EXISTS map_locations_source_ref ON map_locations(source_ref) WHERE source_ref IS NOT NULL");
+      await client.query("CREATE INDEX IF NOT EXISTS map_locations_country ON map_locations(country_code)");
+      await client.query("CREATE INDEX IF NOT EXISTS map_locations_continent ON map_locations(continent)");
       await client.query("INSERT INTO agent_worker_control (id, desired_status) VALUES (1, 'running') ON CONFLICT (id) DO NOTHING");
 
       if (syncAdminRoles) {
@@ -325,11 +340,27 @@ function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, admin
       image_data TEXT, website TEXT NOT NULL DEFAULT '', opening_hours TEXT NOT NULL DEFAULT '',
       price TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]',
       amenities_json TEXT NOT NULL DEFAULT '[]', accessibility_json TEXT NOT NULL DEFAULT '[]',
+      source_ref TEXT, source_url TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '',
+      country_code TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', continent TEXT NOT NULL DEFAULT '',
       featured INTEGER NOT NULL DEFAULT 0, seasonal INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`);
+    const mapLocationColumns = sqlite.exec("PRAGMA table_info(map_locations)")[0]?.values.map(row => row[1]) || [];
+    for (const [name, definition] of [
+      ["source_ref", "TEXT"],
+      ["source_url", "TEXT NOT NULL DEFAULT ''"],
+      ["country", "TEXT NOT NULL DEFAULT ''"],
+      ["country_code", "TEXT NOT NULL DEFAULT ''"],
+      ["city", "TEXT NOT NULL DEFAULT ''"],
+      ["continent", "TEXT NOT NULL DEFAULT ''"]
+    ]) {
+      if (!mapLocationColumns.includes(name)) sqlite.run(`ALTER TABLE map_locations ADD COLUMN ${name} ${definition}`);
+    }
+    sqlite.run("CREATE UNIQUE INDEX IF NOT EXISTS map_locations_source_ref ON map_locations(source_ref) WHERE source_ref IS NOT NULL");
     sqlite.run("CREATE INDEX IF NOT EXISTS map_locations_coordinates ON map_locations(latitude, longitude)");
     sqlite.run("CREATE INDEX IF NOT EXISTS map_locations_category ON map_locations(category)");
+    sqlite.run("CREATE INDEX IF NOT EXISTS map_locations_country ON map_locations(country_code)");
+    sqlite.run("CREATE INDEX IF NOT EXISTS map_locations_continent ON map_locations(continent)");
     sqlite.run(`CREATE TABLE IF NOT EXISTS notifications (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       category TEXT NOT NULL CHECK (category IN ('security', 'account', 'agents', 'admin', 'system', 'general')),

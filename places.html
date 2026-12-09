@@ -67,9 +67,13 @@
           <span>Region or country</span>
           <select id="places-country"><option value="">All regions</option></select>
         </label>
+        <label class="places-type">
+          <span>Continent</span>
+          <select id="places-continent"><option value="">All continents</option></select>
+        </label>
         <label class="places-sort">
           <span>Sort destinations</span>
-          <select id="places-sort"><option value="population">Popularity</option><option value="rating">Top rated</option><option value="price">Price, low to high</option><option value="name-asc">Name, A to Z</option><option value="name-desc">Name, Z to A</option></select>
+          <select id="places-sort"><option value="population">Popularity</option><option value="recent">Recently added</option><option value="rating">Top rated</option><option value="price">Price, low to high</option><option value="name-asc">Name, A to Z</option><option value="name-desc">Name, Z to A</option></select>
         </label>
       </div>
       <p id="places-count" class="places-count" role="status" aria-live="polite">Loading places…</p>
@@ -82,7 +86,7 @@
       </div>
       <p id="places-error" class="places-error" role="alert" hidden></p>
     </section>
-    <p class="places-attribution">City data: GeoNames. Map attractions: OpenStreetMap contributors.</p>
+    <p class="places-attribution">City data: GeoNames. Imported destination facts: Wikidata. Photographs include source, creator and license details in each gallery.</p>
   </main>
   <nav class="mobile-bottom-nav" aria-label="Quick navigation">
     <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"></path></svg>Home</a>

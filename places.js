@@ -2,6 +2,7 @@ const placesList = document.getElementById("places-list");
 const searchInput = document.getElementById("places-search");
 const cityInput = document.getElementById("places-city");
 const countrySelect = document.getElementById("places-country");
+const continentSelect = document.getElementById("places-continent");
 const categorySelect = document.getElementById("places-category");
 const typeSelect = document.getElementById("places-type");
 const sortSelect = document.getElementById("places-sort");
@@ -58,11 +59,11 @@ function categoryName(place) {
 }
 
 function regionKey(place) {
-  return place.region || place.countryCode || place.country || "";
+  return place.countryCode || place.country || place.region || "";
 }
 
 function regionName(place) {
-  return place.region || countryName(place.countryCode) || place.country || "";
+  return place.country || countryName(place.countryCode) || place.region || "";
 }
 
 function ratingFor(place) {
@@ -204,20 +205,25 @@ function renderPlaces() {
   const filtered = allPlaces.filter(place => {
     const locationText = [
       place.name, place.city, place.address, place.countryCode, countryName(place.countryCode),
-      place.region, place.country, place.category, descriptionFor(place)
+      place.region, place.country, place.continent, place.category, descriptionFor(place)
     ].filter(Boolean).join(" ").toLocaleLowerCase();
-    const isAttraction = place.source === "OpenStreetMap" || place.source === "WSE Adventures";
+    const isAttraction = ["OpenStreetMap", "WSE Adventures", "Wikidata"].includes(place.source);
     const placeRegion = regionKey(place);
     const matchesCity = !city || String(place.city
       || (place.source === "GeoNames" || place.id.startsWith("geonames-") ? place.name : place.address || ""))
       .toLocaleLowerCase().includes(city);
     return (!query || locationText.includes(query)) && matchesCity
       && (!region || placeRegion === region)
+      && (!continentSelect.value || place.continent === continentSelect.value)
       && (!category || categoryName(place).toLocaleLowerCase() === category)
       && (type === "all" || type === "attraction" && isAttraction || type === "city" && !isAttraction);
   });
   filtered.sort((left, right) => {
     if (sort === "name-desc") return right.name.localeCompare(left.name);
+    if (sort === "recent") {
+      return (Date.parse(right.createdAt || "") || 0) - (Date.parse(left.createdAt || "") || 0)
+        || left.name.localeCompare(right.name);
+    }
     if (sort === "rating") {
       return (ratingFor(right) || 0) - (ratingFor(left) || 0)
         || reviewCountFor(right) - reviewCountFor(left)
@@ -295,11 +301,13 @@ function renderPlaces() {
 function renderFilterOptions() {
   const regions = new Map();
   const categories = new Set();
+  const continents = new Set();
   for (const place of allPlaces) {
     const key = regionKey(place);
     if (key && !regions.has(key)) regions.set(key, regionName(place) || key);
     const category = categoryName(place);
     if (category) categories.add(category);
+    if (place.continent) continents.add(place.continent);
   }
   countrySelect.replaceChildren(new Option("All regions", ""));
   for (const [value, label] of [...regions.entries()].sort((a, b) => a[1].localeCompare(b[1]))) {
@@ -308,6 +316,10 @@ function renderFilterOptions() {
   categorySelect.replaceChildren(new Option("All categories", ""));
   for (const category of [...categories].sort((a, b) => a.localeCompare(b))) {
     categorySelect.add(new Option(category, category.toLocaleLowerCase()));
+  }
+  continentSelect.replaceChildren(new Option("All continents", ""));
+  for (const continent of [...continents].sort((a, b) => a.localeCompare(b))) {
+    continentSelect.add(new Option(continent, continent));
   }
 }
 
@@ -340,15 +352,17 @@ async function loadPlaces() {
     if (!Array.isArray(attractions)) attractions = [];
     const byId = new Map(catalog.map(place => [place.id, place]));
     try {
-      for (let offset = 0; offset < 1000; offset += 200) {
+      let total = Number.POSITIVE_INFINITY;
+      for (let offset = 0; offset < total; offset += 200) {
         const managedResponse = await fetch(`/api/map/managed?limit=200&offset=${offset}`);
         if (!managedResponse.ok) throw new Error("WSE-managed places are temporarily unavailable.");
         const managed = await managedResponse.json();
         for (const place of managed.locations || []) if (isPlace(place)) byId.set(place.id, place);
-        if ((managed.locations || []).length < 200 || offset + 200 >= Number(managed.total || 0)) break;
+        total = Number(managed.total || 0);
+        if ((managed.locations || []).length < 200) break;
       }
     } catch (error) {
-      console.warn("Could not load WSE-managed locations into the directory:", error.message);
+      throw new Error(`The full destination directory could not be loaded: ${error.message}`);
     }
     for (const place of attractions) {
       if (isPlace(place) && place.source === "OpenStreetMap") byId.set(place.id, place);
@@ -371,7 +385,7 @@ function resetPage() {
 }
 
 for (const control of [searchInput, cityInput]) control.addEventListener("input", resetPage);
-for (const control of [countrySelect, categorySelect, typeSelect, sortSelect]) control.addEventListener("change", resetPage);
+for (const control of [countrySelect, continentSelect, categorySelect, typeSelect, sortSelect]) control.addEventListener("change", resetPage);
 previousButton.addEventListener("click", () => { currentPage -= 1; renderPlaces(); });
 nextButton.addEventListener("click", () => { currentPage += 1; renderPlaces(); });
 

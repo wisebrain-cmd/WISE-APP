@@ -329,6 +329,7 @@ function renderPlaceInformation() {
   const facts = document.getElementById("location-extra-facts");
   facts.replaceChildren();
   addDetailFact(facts, "Address", place.address);
+  addDetailFact(facts, "Country", place.country || countryName(place.countryCode));
   addDetailFact(facts, "Region", place.region || countryName(place.countryCode) || place.country);
   addDetailFact(facts, "Opening hours", place.openingHours);
   addDetailFact(facts, "Price", place.price);
@@ -615,14 +616,19 @@ async function initialize() {
     const country = countryName(place.countryCode);
     document.title = `${place.name}${country ? `, ${country}` : ""} · WSE Adventures`;
     document.getElementById("location-name").textContent = place.name;
-    document.getElementById("location-country").textContent = country || place.category || "Mapped place";
+    document.getElementById("location-country").textContent = place.country || country || place.category || "Mapped place";
     const meta = [
       place.category || (place.id.startsWith("geonames-") ? "City" : "Destination"),
       place.region || countryName(place.countryCode) || place.country,
-      place.source || (place.id.startsWith("geonames-") ? "GeoNames" : "")
+      place.source || (place.sourceReference ? "Wikidata" : place.id.startsWith("geonames-") ? "GeoNames" : "")
     ].filter(Boolean);
     if (place.population) meta.push(`Population ${Number(place.population).toLocaleString()}`);
     document.getElementById("location-meta").textContent = meta.join(" · ");
+    const sourceLink = document.getElementById("location-source-link");
+    if (place.sourceUrl) {
+      sourceLink.href = place.sourceUrl;
+      sourceLink.hidden = false;
+    }
     renderPlaceInformation();
     renderRelatedDestinations();
     setupNearbyAttractions();

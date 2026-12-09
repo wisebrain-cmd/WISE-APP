@@ -6,6 +6,8 @@
   let csrfToken = "";
   let locations = [];
   let selectedId = "";
+  let listPage = 0;
+  const listPageSize = 50;
   let picker;
   let pickerMarker;
   let imageData = "";
@@ -99,6 +101,8 @@
     const grid = make("div", "platform-grid");
     const listCard = make("section", "platform-card platform-span-12");
     listCard.append(make("h2", "", "Managed destinations"));
+    const listStatus = make("p", "platform-empty", "");
+    listStatus.id = "map-admin-list-status";
     const toolbar = make("div", "platform-toolbar");
     const search = document.createElement("input");
     search.type = "search";
@@ -110,8 +114,20 @@
     toolbar.append(search, addButton);
     const list = make("div", "platform-table-wrap");
     list.id = "map-admin-list";
-    listCard.append(toolbar, list);
-    search.addEventListener("input", () => renderList(search.value));
+    const listPagination = make("div", "platform-pagination");
+    const listPageLabel = make("span", "", "");
+    listPageLabel.id = "map-admin-page-label";
+    const previousPage = make("button", "platform-button secondary", "Previous");
+    previousPage.type = "button";
+    previousPage.id = "map-admin-previous";
+    previousPage.addEventListener("click", () => { listPage -= 1; renderList(search.value); });
+    const nextPage = make("button", "platform-button secondary", "Next");
+    nextPage.type = "button";
+    nextPage.id = "map-admin-next";
+    nextPage.addEventListener("click", () => { listPage += 1; renderList(search.value); });
+    listPagination.append(listPageLabel, previousPage, nextPage);
+    listCard.append(toolbar, listStatus, list, listPagination);
+    search.addEventListener("input", () => { listPage = 0; renderList(search.value); });
 
     const formCard = make("section", "platform-card platform-span-12");
     formCard.id = "map-admin-form-card";
@@ -126,6 +142,10 @@
       field("Longitude", "longitude", "number", true),
       field("Address", "address"),
       field("Region", "region"),
+      field("Country", "country"),
+      field("Country code (ISO 3166-1 alpha-2)", "countryCode"),
+      field("City or locality", "city"),
+      field("Continent", "continent"),
       field("Description", "description", "textarea"),
       field("Website", "website", "url"),
       field("Opening hours", "openingHours"),
@@ -231,18 +251,26 @@
     head.append(headRow);
     const body = document.createElement("tbody");
     const query = filter.trim().toLocaleLowerCase();
-    const filtered = locations.filter(place => `${place.name} ${place.category} ${place.region} ${place.address}`.toLocaleLowerCase().includes(query));
-    if (!filtered.length) {
+    const filtered = locations.filter(place => `${place.name} ${place.category} ${place.region} ${place.address} ${place.city} ${place.country} ${place.continent}`.toLocaleLowerCase().includes(query));
+    const pageCount = Math.max(1, Math.ceil(filtered.length / listPageSize));
+    listPage = Math.min(listPage, pageCount - 1);
+    const pageLocations = filtered.slice(listPage * listPageSize, (listPage + 1) * listPageSize);
+    document.getElementById("map-admin-list-status").textContent = `${filtered.length.toLocaleString()} destinations · ${locations.length.toLocaleString()} total`;
+    document.getElementById("map-admin-page-label").textContent = `${listPage + 1} of ${pageCount}`;
+    document.getElementById("map-admin-previous").disabled = listPage === 0;
+    document.getElementById("map-admin-next").disabled = listPage >= pageCount - 1;
+    if (!pageLocations.length) {
       const row = document.createElement("tr");
       const cell = make("td", "", "No managed destinations match this filter.");
       cell.colSpan = 5;
       row.append(cell);
       body.append(row);
     }
-    for (const place of filtered) {
+    for (const place of pageLocations) {
       const row = document.createElement("tr");
       const name = document.createElement("td");
       name.append(make("strong", "", place.name));
+      if (place.country || place.city) name.append(make("small", "", [place.city, place.country].filter(Boolean).join(" · ")));
       if (place.featured || place.seasonal) name.append(make("small", "", [place.featured && "Featured", place.seasonal && "Seasonal"].filter(Boolean).join(" · ")));
       row.append(name, make("td", "", place.category), make("td", "", `${place.latitude.toFixed(5)}, ${place.longitude.toFixed(5)}`), make("td", "", place.active ? "Visible" : "Inactive"));
       const actions = document.createElement("td");
@@ -275,7 +303,7 @@
     imageData = "";
     const form = document.getElementById("map-admin-form");
     form.elements.imageFile.required = false;
-    for (const name of ["name", "category", "latitude", "longitude", "address", "region", "description", "website", "openingHours", "price"]) {
+    for (const name of ["name", "category", "latitude", "longitude", "address", "region", "country", "countryCode", "city", "continent", "description", "website", "openingHours", "price"]) {
       form.elements[name].value = place[name] ?? "";
     }
     for (const name of ["tags", "amenities", "accessibility"]) form.elements[name].value = (place[name] || []).join(", ");
@@ -320,6 +348,10 @@
         longitude,
         address: form.elements.address.value.trim(),
         region: form.elements.region.value.trim(),
+        country: form.elements.country.value.trim(),
+        countryCode: form.elements.countryCode.value.trim().toUpperCase(),
+        city: form.elements.city.value.trim(),
+        continent: form.elements.continent.value.trim(),
         description: form.elements.description.value.trim(),
         website: form.elements.website.value.trim(),
         openingHours: form.elements.openingHours.value.trim(),
@@ -341,6 +373,7 @@
       locations = selectedId
         ? locations.map(place => place.id === result.place.id ? result.place : place)
         : [result.place, ...locations];
+      listPage = 0;
       renderList(document.querySelector('[aria-label="Filter managed destinations"]')?.value || "");
       resetForm();
     } catch (error) {
