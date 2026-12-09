@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Return to the destinations you saved with WSE Adventures.">
+  <meta name="theme-color" content="#062B3A">
+  <title>Saved places | WSE Adventures</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/platform.css">
+  <link rel="stylesheet" href="/discovery.css">
+</head>
+<body data-page="saved">
+  <header class="site-header">
+    <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+      <a class="nav-title" href="/" aria-label="WSE Adventures home"><img class="brand-logo" src="/assets/brand/wse-adventures-light.svg" alt="WSE ADVENTURES"></a>
+      <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Explore</button>
+      <div class="primary-nav" id="primary-nav">
+        <a href="/?map=1" data-map-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+        <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5M10.5 7v7M7 10.5h7"></path></svg>Locations</a>
+        <a href="/gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg>Gallery</a>
+        <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+        <a href="/agents" id="desktop-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>AI planner</a>
+        <a href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.4l-.1.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.6-1.1 1.7 1.7 0 0 0-1.4.8l-.1.2-3-1.7.1-.2a1.7 1.7 0 0 0-.4-1.8l-.1-.1v-3.4l.2-.1a1.7 1.7 0 0 0 1.1-1.6 1.7 1.7 0 0 0-.8-1.4l-.2-.1 1.7-3 .2.1a1.7 1.7 0 0 0 1.8-.4l.1-.1h3.4l.1.2a1.7 1.7 0 0 0 1.6 1.1 1.7 1.7 0 0 0 1.4-.8l.1-.2 3 1.7-.1.2a1.7 1.7 0 0 0 .4 1.8l.1.1v3.4z"></path></svg>Settings</a>
+      </div>
+      <div class="account-actions" id="account-actions"><a class="login-action" href="/login.html">Sign in</a><span id="notification-control"></span></div>
+    </nav>
+  </header>
+  <main class="discovery-page">
+    <div class="discovery-heading">
+      <p class="section-kicker">Your shortlist</p>
+      <h1>Saved places</h1>
+      <p>Keep the places you want to come back to in one list. Sign in to sync saved places with your account.</p>
+    </div>
+    <p class="signed-out-note" id="saved-account-note" hidden>Saved on this browser. <a href="/login.html?next=%2Fsaved">Sign in</a> to save your list to your account.</p>
+    <div class="discovery-toolbar">
+      <label class="visually-hidden" for="saved-search">Filter saved places</label>
+      <input id="saved-search" type="search" placeholder="Filter your saved places" autocomplete="off">
+      <a class="section-link" href="/places">Find more places</a>
+    </div>
+    <p class="saved-status" id="saved-status" role="status" aria-live="polite">Loading saved places…</p>
+    <div class="saved-grid" id="saved-grid"></div>
+    <section class="saved-empty" id="saved-empty" hidden>
+      <h2>Your list is ready for a first place</h2>
+      <p>Save destinations from the homepage, gallery, directory, map, or destination pages.</p>
+      <a href="/places">Browse locations</a>
+    </section>
+  </main>
+  <nav class="mobile-bottom-nav" aria-label="Quick navigation">
+    <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="/?map=1" data-map-link><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+    <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5"></path></svg>Places</a>
+    <a href="/saved" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+    <a href="/agents" id="mobile-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>Plan</a>
+  </nav>
+  <footer class="site-footer"><div class="site-footer-inner"><div class="footer-brand"><img class="footer-brand-logo" src="/assets/brand/wse-adventures-secondary.svg" alt="WSE ADVENTURES"><span>Find your next place to go.</span></div><div class="site-footer-links"><a href="/places">Locations</a><a href="/gallery">Gallery</a></div></div></footer>
+
+  <script src="/preferences.js"></script>
+  <script src="/destinations.js"></script>
+  <script src="/gallery-preview.js"></script>
+  <script src="/discovery.js"></script>
+  <script src="/notifications-widget.js"></script>
+  <script src="/saved.js"></script>
+</body>
+</html>

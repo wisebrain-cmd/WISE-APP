@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore destination photos, current local weather, and visitor feedback on WSE Adventures.">
+  <meta name="theme-color" content="#062B3A">
+  <title>Place details · WSE Adventures</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <link rel="stylesheet" href="/places.css">
+  <link rel="stylesheet" href="/location.css">
+  <link rel="stylesheet" href="/discovery.css">
+  <script src="/notifications-widget.js" defer></script>
+</head>
+<body data-page="location">
+  <header class="site-header">
+    <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+      <a class="nav-title" href="/" aria-label="WSE Adventures home"><img class="brand-logo" src="/assets/brand/wse-adventures-light.svg" alt="WSE ADVENTURES"></a>
+      <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Explore</button>
+      <div class="primary-nav" id="primary-nav">
+        <a href="/map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+        <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5M10.5 7v7M7 10.5h7"></path></svg>Locations</a>
+        <a href="/gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></svg>Gallery</a>
+        <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+        <a href="/agents" id="desktop-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>AI planner</a>
+        <a href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.4l-.1.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.6-1.1 1.7 1.7 0 0 0-1.4.8l-.1.2-3-1.7.1-.2a1.7 1.7 0 0 0-.4-1.8l-.1-.1v-3.4l.2-.1a1.7 1.7 0 0 0 1.1-1.6 1.7 1.7 0 0 0-.8-1.4l-.2-.1 1.7-3 .2.1a1.7 1.7 0 0 0 1.8-.4l.1-.1h3.4l.1.2a1.7 1.7 0 0 0 1.6 1.1 1.7 1.7 0 0 0 1.4-.8l.1-.2 3 1.7-.1.2a1.7 1.7 0 0 0 .4 1.8l.1.1v3.4z"></path></svg>Settings</a>
+      </div>
+      <div class="account-actions" id="account-actions"><a class="login-action" href="/login.html">Sign in</a><span id="notification-control"></span></div>
+    </nav>
+  </header>
+  <main class="location-page">
+    <a class="location-back" href="/places">← Browse all places</a>
+    <p id="location-status" class="location-status" role="status" aria-live="polite">Loading place details…</p>
+    <div id="location-content" hidden>
+      <section class="location-heading" aria-labelledby="location-name">
+        <p id="location-country" class="section-kicker"></p>
+        <h1 id="location-name"></h1>
+        <p id="location-meta"></p>
+        <a id="location-map-link" class="location-map-link">View on the map</a>
+        <a href="#destination-photos" class="location-map-link">View gallery</a>
+        <a id="location-source-link" class="location-map-link" target="_blank" rel="noreferrer" hidden>Destination data source</a>
+        <a id="location-directions-link" class="location-map-link" target="_blank" rel="noreferrer">Get directions</a>
+        <a id="location-website-link" class="location-map-link" target="_blank" rel="noreferrer" hidden>Official website or booking</a>
+        <div class="location-share-actions">
+          <button id="location-save-button" type="button" data-save-place>Save place</button>
+          <button id="location-share-button" type="button" data-share-place>Share destination</button>
+        </div>
+      </section>
+      <section id="location-description-panel" class="location-panel location-description-panel" aria-labelledby="location-description-heading" hidden>
+        <div class="location-panel-content">
+          <p class="section-kicker">Know before you go</p>
+          <h2 id="location-description-heading">About this place</h2>
+          <p id="location-description"></p>
+          <dl id="location-extra-facts" class="location-extra-facts"></dl>
+          <div id="location-activities" class="location-activities" hidden>
+            <h3>Activities and amenities</h3>
+            <ul id="location-activities-list"></ul>
+          </div>
+        </div>
+      </section>
+      <div class="location-grid">
+        <section class="location-panel location-photo-panel" aria-labelledby="photo-heading">
+          <div class="location-photo-frame">
+            <img id="location-photo" alt="" hidden>
+            <div id="photo-placeholder" class="photo-placeholder" aria-hidden="true">✦</div>
+          </div>
+          <div class="location-panel-content">
+            <h2 id="photo-heading">A picture of this place</h2>
+            <p id="photo-credit" class="photo-credit"></p>
+            <p id="photo-status" class="panel-status" role="status" aria-live="polite">Finding a photo…</p>
+            <form id="photo-form" class="photo-form" hidden>
+              <label for="photo-file">Add or replace the place photo</label>
+              <input id="photo-file" type="file" accept="image/png,image/jpeg,image/webp">
+              <p class="form-help">PNG, JPEG or WebP, up to 256 KB. Your image is shared with visitors to this place; only you can replace or remove it.</p>
+              <button id="photo-save" type="submit" disabled>Save photo</button>
+              <button id="photo-remove" type="button" class="secondary-button" hidden>Remove shared photo</button>
+            </form>
+            <p id="photo-sign-in" class="form-help" role="status" hidden><a href="/login.html">Sign in</a> to add or replace the shared place photo.</p>
+          </div>
+        </section>
+        <section class="location-panel weather-panel" aria-labelledby="weather-heading">
+          <div class="location-panel-content">
+            <p class="section-kicker">Right now</p>
+            <h2 id="weather-heading">Local weather</h2>
+            <div id="weather-content" class="weather-content" hidden>
+              <p id="weather-summary" class="weather-summary"></p>
+              <p id="weather-temperature" class="weather-temperature"></p>
+              <dl class="weather-facts">
+                <div><dt>Feels like</dt><dd id="weather-feels"></dd></div>
+                <div><dt>Humidity</dt><dd id="weather-humidity"></dd></div>
+                <div><dt>Wind</dt><dd id="weather-wind"></dd></div>
+                <div><dt>Precipitation</dt><dd id="weather-precipitation"></dd></div>
+              </dl>
+              <p id="weather-time" class="weather-time"></p>
+            </div>
+            <p id="weather-status" class="panel-status" role="status" aria-live="polite">Loading current conditions…</p>
+            <p class="form-help">Weather from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>. Conditions may change.</p>
+          </div>
+        </section>
+      </div>
+      <section class="location-gallery" id="destination-photos" aria-labelledby="gallery-heading">
+        <div class="location-gallery-heading">
+          <div>
+            <p class="section-kicker">Explore the place</p>
+            <h2 id="gallery-heading">Destination photos</h2>
+            <p id="gallery-summary" class="panel-status" role="status" aria-live="polite">Loading verified photographs…</p>
+          </div>
+          <button id="gallery-view-all" type="button" class="secondary-button" hidden>View all photos</button>
+        </div>
+        <div id="destination-gallery-grid" class="destination-gallery-grid"></div>
+        <p id="gallery-empty" class="panel-status" hidden>No verified gallery photographs are available yet. The destination image above remains available when a sourced photo can be found.</p>
+      </section>
+      <section class="location-panel nearby-panel" aria-labelledby="nearby-heading">
+        <div class="location-panel-content">
+          <p class="section-kicker">Make a day of it</p>
+          <h2 id="nearby-heading">Nearby attractions</h2>
+          <p class="panel-status">Discover mapped places within about 5 km. Results depend on available OpenStreetMap data.</p>
+          <button id="nearby-load" type="button" class="secondary-button">Show nearby attractions</button>
+          <p id="nearby-status" class="panel-status" role="status" aria-live="polite"></p>
+          <ul id="nearby-list" class="nearby-list"></ul>
+        </div>
+      </section>
+      <section id="related-panel" class="related-panel" aria-labelledby="related-heading" hidden>
+        <div class="location-gallery-heading">
+          <div><p class="section-kicker">Keep exploring</p><h2 id="related-heading">Related destinations</h2></div>
+        </div>
+        <div id="related-destinations" class="related-destinations"></div>
+      </section>
+      <section class="location-panel reviews-panel" aria-labelledby="reviews-heading">
+        <div class="location-panel-content">
+          <p class="section-kicker">Community notes</p>
+          <h2 id="reviews-heading">Visitor feedback</h2>
+          <p id="review-summary" class="review-summary"></p>
+          <ul id="location-reviews" class="location-reviews" aria-live="polite"></ul>
+          <p id="review-empty" class="panel-status"></p>
+          <form id="review-form" class="review-form" hidden>
+            <label for="review-rating">Your rating</label>
+            <select id="review-rating" name="rating" required>
+              <option value="5">5 — Excellent</option>
+              <option value="4">4 — Very good</option>
+              <option value="3">3 — Good</option>
+              <option value="2">2 — Fair</option>
+              <option value="1">1 — Poor</option>
+            </select>
+            <label for="review-comment">Your feedback</label>
+            <textarea id="review-comment" name="comment" minlength="10" maxlength="1000" required placeholder="Share a helpful, respectful note (10–1,000 characters)."></textarea>
+            <button type="submit" id="review-submit">Share feedback</button>
+            <p id="review-status" class="panel-status" role="status" aria-live="polite"></p>
+          </form>
+          <p id="review-sign-in" class="form-help" role="status" hidden><a href="/login.html">Sign in</a> or <a href="/login.html?mode=register">create an account</a> to share feedback.</p>
+        </div>
+      </section>
+      <p class="places-attribution">City data: GeoNames. Gallery photos appear after destination and license review and link to their source; shared community photos are identified separately.</p>
+    </div>
+  </main>
+  <nav class="mobile-bottom-nav" aria-label="Quick navigation">
+    <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+    <a href="/map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"></path><path d="M9 3v15M15 6v15"></path></svg>Map</a>
+    <a href="/places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5"></path></svg>Places</a>
+    <a href="/saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>Saved</a>
+    <a href="/agents" id="mobile-plan-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.8 4.8l2.1 2.1m10.2 10.2 2.1 2.1M3 12h3m12 0h3M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"></path><circle cx="12" cy="12" r="4"></circle></svg>Plan</a>
+  </nav>
+  <footer class="site-footer"><div class="site-footer-inner"><div class="footer-brand"><img class="footer-brand-logo" src="/assets/brand/wse-adventures-secondary.svg" alt="WSE ADVENTURES"><span>Find your next place to go.</span></div><div class="site-footer-links"><a href="/places">Locations</a><a href="/gallery">Gallery</a><a href="/saved">Saved places</a></div></div></footer>
+  <div class="gallery-lightbox" id="destination-lightbox" hidden>
+    <div class="lightbox-backdrop" data-close-destination-lightbox></div>
+    <div class="lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="destination-lightbox-title" tabindex="-1">
+      <div class="lightbox-stage" id="destination-lightbox-stage">
+        <img id="destination-lightbox-image" alt="">
+        <button class="lightbox-close" id="destination-lightbox-close" type="button" aria-label="Close photo viewer">×</button>
+        <button class="lightbox-arrow lightbox-prev" id="destination-lightbox-prev" type="button" aria-label="Previous photo">‹</button>
+        <button class="lightbox-arrow lightbox-next" id="destination-lightbox-next" type="button" aria-label="Next photo">›</button>
+        <button class="lightbox-zoom" id="destination-lightbox-zoom" type="button" aria-pressed="false">Zoom</button>
+      </div>
+      <div class="lightbox-caption">
+        <div>
+          <h2 id="destination-lightbox-title"></h2>
+          <p id="destination-lightbox-counter"></p>
+          <p id="destination-lightbox-credit" class="photo-credit"></p>
+        </div>
+        <a id="destination-lightbox-source" href="/" target="_blank" rel="noreferrer">Photo source</a>
+      </div>
+    </div>
+  </div>
+  <script src="/preferences.js"></script>
+  <script src="/destinations.js"></script>
+  <script src="/discovery.js"></script>
+  <script src="/gallery-preview.js"></script>
+  <script src="/destination-gallery.js"></script>
+  <script src="/location.js"></script>
+</body>
+</html>
