@@ -1,0 +1,29 @@
+{
+  "name": "WSE ADVENTURES",
+  "short_name": "WSE Adventures",
+  "description": "Discover destinations and plan your next adventure.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#062B3A",
+  "theme_color": "#062B3A",
+  "icons": [
+    {
+      "src": "/assets/brand/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/app-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

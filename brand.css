@@ -1,0 +1,29 @@
+.brand-logo,
+.footer-brand-logo {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+}
+
+.site-nav .brand-logo { width: clamp(155px, 17vw, 205px); }
+.map-site-header .brand-logo { width: 150px; }
+.platform-brand .brand-logo,
+.topbar .brand-logo { width: 180px; }
+.settings-brand .brand-logo { width: 165px; }
+.footer-brand-logo { width: 150px; }
+.footer-brand { display: flex; align-items: center; gap: 14px; }
+
+html[data-theme="dark"] .brand-logo,
+html[data-theme="dark"] .footer-brand-logo {
+  content: url("/assets/brand/wse-adventures-dark.svg");
+}
+
+@media (max-width: 640px) {
+  .site-nav .brand-logo { width: 160px; }
+  .map-site-header .brand-logo { width: 132px; }
+  .platform-brand .brand-logo,
+  .topbar .brand-logo { width: 160px; }
+  .footer-brand { align-items: flex-start; flex-direction: column; gap: 7px; }
+  .footer-brand-logo { width: 138px; }
+}

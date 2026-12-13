@@ -1,0 +1,46 @@
+[
+  {
+    "id": "year-end-light",
+    "label": "Seasonal collection",
+    "start": "12-01",
+    "end": "01-07",
+    "title": "Take the scenic route into the new year",
+    "description": "A little more daylight, a little more wonder. Start with places that feel like a change of pace.",
+    "heroIds": ["geonames-3369157", "geonames-2267057", "geonames-1857910"],
+    "destinationIds": ["geonames-3369157", "geonames-2267057", "geonames-6173331"],
+    "season": "summer"
+  },
+  {
+    "id": "ghana-independence",
+    "label": "Ghana in focus",
+    "start": "03-05",
+    "end": "03-08",
+    "title": "Discover the rhythm of Accra",
+    "description": "Find a place to begin in Ghana's lively coastal capital, then follow your curiosity from there.",
+    "heroIds": ["geonames-2306104", "geonames-3369157", "geonames-2267057"],
+    "destinationIds": ["geonames-2306104", "geonames-3369157", "geonames-2267057"],
+    "season": "celebration"
+  },
+  {
+    "id": "spring-break",
+    "label": "Spring collection",
+    "start": "04-01",
+    "end": "04-20",
+    "title": "Make room for a spring escape",
+    "description": "Garden paths, long lunches, and city streets made for an unhurried day out.",
+    "heroIds": ["geonames-1857910", "geonames-3176959", "geonames-3128760"],
+    "destinationIds": ["geonames-1857910", "geonames-3176959", "geonames-3128760"],
+    "season": "spring"
+  },
+  {
+    "id": "long-days",
+    "label": "Long-day escapes",
+    "start": "06-01",
+    "end": "08-31",
+    "title": "Stay out a little longer",
+    "description": "Coastlines, open-air neighborhoods, and places where the best part of the day comes late.",
+    "heroIds": ["geonames-2267057", "geonames-6173331", "geonames-3369157"],
+    "destinationIds": ["geonames-2267057", "geonames-6173331", "geonames-3369157"],
+    "season": "summer"
+  }
+]
