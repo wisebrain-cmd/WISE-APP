@@ -339,3 +339,127 @@ test("manual free verification requires enablement as a separate step and reject
   await ai.setModelEnabled(qwenModel.id, true);
   assert.equal(qwenModel.enabled, true);
 });
+
+test("Mistral catalogue refresh discovers current chat models but keeps them unverified and disabled", async () => {
+  const ai = createAIOrchestrator({
+    db: makeDb([]),
+    env: { MISTRAL_API_KEY: "test-mistral", AI_MISTRAL_DAILY_REQUEST_LIMIT: "5" },
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.mistral.ai/v1/models");
+      assert.equal(options.headers.Authorization, "Bearer test-mistral");
+      return jsonResponse(200, {
+        data: [
+          { id: "mistral-chat-current", name: "Current Chat Model", capabilities: { completion_chat: true, vision: false } },
+          { id: "mistral-embed-current", name: "Embedding Model", capabilities: { completion_chat: false } }
+        ]
+      });
+    }
+  });
+  const models = await ai.refreshModels();
+  const discovered = models.filter(model => model.providerId === "mistral");
+  assert.deepEqual(discovered.map(model => model.id), ["mistral-chat-current"]);
+  assert.equal(discovered[0].freeStatus, "unverified");
+  assert.equal(discovered[0].enabled, false);
+});
+
+test("Mistral connection test only calls the authenticated model catalogue", async () => {
+  const ai = createAIOrchestrator({
+    db: makeDb([]),
+    env: { MISTRAL_API_KEY: "test-mistral", AI_MISTRAL_DAILY_REQUEST_LIMIT: "5" },
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.mistral.ai/v1/models");
+      assert.equal(options.method, undefined);
+      return jsonResponse(200, { data: [{ id: "mistral-chat-current", capabilities: { completion_chat: true } }] });
+    }
+  });
+  const result = await ai.testProvider("mistral");
+  assert.equal(result.connected, true);
+  assert.equal(result.availableChatModels, 1);
+  assert.equal(result.modelId, null);
+  assert.equal(result.freeStatus, "unverified");
+});
+
+test("Mistral models cannot enter automatic routing before free verification and enablement", async () => {
+  const mistralModel = {
+    id: "mistral-chat-current",
+    providerId: "mistral",
+    capabilitiesJson: JSON.stringify(["text", "coding", "reasoning"]),
+    freeStatus: "unverified",
+    enabled: false,
+    priority: 100
+  };
+  const ai = createAIOrchestrator({
+    db: makeDb([mistralModel, ...eligibleModels(["google"])]),
+    env: {
+      MISTRAL_API_KEY: "test-mistral",
+      GOOGLE_AI_API_KEY: "test-google",
+      AI_DAILY_REQUEST_LIMIT: "5"
+    },
+    fetchImpl: async url => {
+      assert.ok(url.startsWith("https://generativelanguage.googleapis.com"));
+      return jsonResponse(200, successBody("Google fallback"));
+    }
+  });
+  const result = await ai.complete({
+    messages: [{ role: "user", content: "hello" }],
+    preference: "mistral"
+  });
+  assert.equal(result.provider, "google");
+});
+
+test("enabled verified Mistral models route through the official chat-completions endpoint and track usage", async () => {
+  const db = makeDb([{
+    id: "mistral-free-model",
+    providerId: "mistral",
+    capabilitiesJson: JSON.stringify(["text", "coding", "reasoning"]),
+    freeStatus: "verified_free",
+    enabled: true,
+    priority: 100
+  }]);
+  const ai = createAIOrchestrator({
+    db,
+    env: { MISTRAL_API_KEY: "test-mistral", AI_MISTRAL_DAILY_REQUEST_LIMIT: "5" },
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://api.mistral.ai/v1/chat/completions");
+      assert.equal(options.headers.Authorization, "Bearer test-mistral");
+      assert.equal(JSON.parse(options.body).model, "mistral-free-model");
+      return jsonResponse(200, successBody("Mistral response"));
+    }
+  });
+  const result = await ai.complete({
+    messages: [{ role: "user", content: "hello" }],
+    preference: "mistral"
+  });
+  assert.equal(result.provider, "mistral");
+  assert.equal(db.usage[0].providerId, "mistral");
+  assert.equal(db.usage[0].success, 1);
+});
+
+test("Mistral rate limits fail over to another enabled verified-free provider", async () => {
+  const db = makeDb([{
+    id: "mistral-free-model",
+    providerId: "mistral",
+    capabilitiesJson: JSON.stringify(["text", "coding", "reasoning"]),
+    freeStatus: "verified_free",
+    enabled: true,
+    priority: 100
+  }, ...eligibleModels(["google"])]);
+  const ai = createAIOrchestrator({
+    db,
+    env: {
+      MISTRAL_API_KEY: "test-mistral",
+      GOOGLE_AI_API_KEY: "test-google",
+      AI_DAILY_REQUEST_LIMIT: "5"
+    },
+    fetchImpl: async url => url.startsWith("https://api.mistral.ai")
+      ? jsonResponse(429, { error: "rate limited" })
+      : jsonResponse(200, successBody("Google fallback"))
+  });
+  const result = await ai.complete({
+    messages: [{ role: "user", content: "hello" }],
+    preference: "mistral"
+  });
+  assert.equal(result.provider, "google");
+  assert.equal(result.providerAttempts[0].provider, "mistral");
+  assert.equal(result.providerAttempts[0].status, "rate_limited");
+});

@@ -54,6 +54,14 @@ const PROVIDER_DEFINITIONS = [
     defaultModel: "meta/llama-3.1-70b-instruct",
     modelEnv: "NVIDIA_MODEL",
     capabilities: ["text", "coding", "reasoning"]
+  },
+  {
+    id: "mistral",
+    name: "Mistral AI",
+    envKey: "MISTRAL_API_KEY",
+    baseUrl: "https://api.mistral.ai/v1",
+    defaultModel: "",
+    capabilities: ["text", "coding", "reasoning"]
   }
 ];
 
@@ -126,6 +134,8 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
   let openRouterCatalogExpiresAt = 0;
   const quotaLimits = new Map();
   const quotaReservations = new Map();
+  let mistralCatalogStatus = "not_checked";
+  let mistralCatalogError = null;
 
   async function loadSettings() {
     if (!db) return;
@@ -254,9 +264,46 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     return openRouterCatalog;
   }
 
+  async function fetchMistralModels() {
+    const key = env.MISTRAL_API_KEY;
+    if (!key) {
+      mistralCatalogStatus = "not_configured";
+      mistralCatalogError = null;
+      return [];
+    }
+    try {
+      const response = await fetchImpl("https://api.mistral.ai/v1/models", {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(15000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw providerError("mistral", response.status, data);
+      if (!Array.isArray(data.data)) throw providerError("mistral", 502, {});
+      mistralCatalogStatus = "available";
+      mistralCatalogError = null;
+      return data.data
+        .filter(model => typeof model?.id === "string" && model.capabilities?.completion_chat === true)
+        .map(model => ({
+          id: model.id,
+          providerId: "mistral",
+          name: typeof model.name === "string" && model.name ? model.name : model.id,
+          freeStatus: "unverified",
+          enabled: false,
+          capabilities: model.capabilities?.vision === true
+            ? ["text", "coding", "reasoning", "image"]
+            : ["text", "coding", "reasoning"],
+          priority: 100
+        }));
+    } catch (error) {
+      mistralCatalogStatus = "error";
+      mistralCatalogError = error.category || "unavailable";
+      throw error;
+    }
+  }
+
   async function refreshModels() {
     const models = PROVIDER_DEFINITIONS.flatMap(definition => {
-      if (definition.id === "openrouter") return [];
+      if (definition.id === "openrouter" || definition.id === "mistral") return [];
       return [{
         id: env[definition.modelEnv] || definition.defaultModel,
         providerId: definition.id,
@@ -271,6 +318,14 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
       models.push(...await refreshOpenRouterModels({ force: true }));
     } catch (error) {
       // Keep catalogue refresh explicit and non-destructive; the provider may still be retried by credential tests.
+    }
+    try {
+      models.push(...await fetchMistralModels());
+    } catch (error) {
+      if (db) {
+        await db.run(`UPDATE ai_models SET free_status = 'unverified', enabled = 0, updated_at = CURRENT_TIMESTAMP
+          WHERE provider_id = 'mistral'`);
+      }
     }
     if (db) {
       for (const model of models) {
@@ -316,6 +371,11 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
         provider.lastSuccessfulTestAt = lastSuccess?.testedAt || null;
         provider.lastSuccessfulModel = lastSuccess?.modelId || null;
         provider.enabled = provider.connectionStatus === "healthy";
+        if (provider.id === "mistral") {
+          provider.modelCatalogStatus = mistralCatalogStatus;
+          provider.modelCatalogError = mistralCatalogError;
+          provider.freeStatus = "unverified_until_zero_cost_eligibility_is_confirmed";
+        }
         const verifiedModel = await db.get(`SELECT id FROM ai_models
           WHERE provider_id = ? AND enabled = 1 AND free_status = 'verified_free'
           ORDER BY priority DESC LIMIT 1`, [provider.id]);
@@ -378,9 +438,9 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
   }
 
   async function eligibleRoute(preference, taskType) {
-    const codingOrder = ["qwen", "groq", "google", "nvidia", "openrouter", "cloudflare"];
-    const uiOrder = ["google", "openrouter", "qwen", "groq", "cloudflare", "nvidia"];
-    const defaultOrder = ["google", "qwen", "groq", "openrouter", "nvidia", "cloudflare"];
+    const codingOrder = ["qwen", "groq", "google", "nvidia", "openrouter", "cloudflare", "mistral"];
+    const uiOrder = ["google", "openrouter", "qwen", "groq", "cloudflare", "nvidia", "mistral"];
+    const defaultOrder = ["google", "qwen", "groq", "openrouter", "nvidia", "cloudflare", "mistral"];
     const task = String(taskType || "general").toLowerCase();
     const order = /coding|backend|frontend/.test(task) ? codingOrder
       : /ui|ux/.test(task) ? uiOrder
@@ -581,6 +641,35 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
       throw error;
     }
     await loadSettings();
+    if (providerId === "mistral") {
+      if (!await reserveQuota(providerId)) {
+        const error = new Error("The configured daily free-request limit has been reached.");
+        error.statusCode = 429;
+        error.category = "quota_exhausted";
+        throw error;
+      }
+      const startedAt = Date.now();
+      try {
+        const models = await fetchMistralModels();
+        await recordUsage({ providerId, modelId: "model-catalogue", success: true, taskType: "health" });
+        return {
+          connected: true,
+          providerId,
+          modelId: null,
+          availableChatModels: models.length,
+          responseTimeMs: Date.now() - startedAt,
+          testedAt: new Date().toISOString(),
+          freeStatus: "unverified",
+          detail: "The authenticated model catalogue request succeeded. No inference request was sent."
+        };
+      } catch (error) {
+        const classified = error.category ? error : providerError(providerId, null, null, error);
+        await recordUsage({ providerId, modelId: "model-catalogue", success: false, taskType: "health", errorCategory: classified.category });
+        throw classified;
+      } finally {
+        releaseQuota(providerId);
+      }
+    }
     const route = (await eligibleRoute(providerId, "health")).find(item => item.definition.id === providerId);
     if (!route) {
       const error = new Error("No enabled model verified for free usage is available; no provider request was sent.");

@@ -389,6 +389,9 @@
           make("small", "", `Credential: ${provider.credentialStatus} · Model: ${provider.selectedModel || "none eligible"} · Free verification: ${provider.freeStatus}`),
           make("small", "", `Response: ${provider.responseTimeMs === null ? "not tested" : `${provider.responseTimeMs} ms`} · Last test: ${formatDate(provider.lastTestAt)} · Last success: ${formatDate(provider.lastSuccessfulTestAt)}`)
         );
+        if (provider.id === "mistral") {
+          details.append(make("small", "", `Model catalogue: ${provider.modelCatalogStatus || "not checked"}${provider.modelCatalogError ? ` · Last error: ${provider.modelCatalogError}` : ""}. Catalogue discovery does not verify free inference eligibility.`));
+        }
         if (provider.lastError) details.append(make("small", "", `Last error: ${provider.lastError}`));
         details.append(make("small", "", `Daily request limit: ${settingsData.settings.dailyRequestLimits[provider.id] || 0} (0 pauses requests)`));
         const test = make("button", "platform-button secondary", "Test connection");
@@ -401,7 +404,9 @@
               method: "POST",
               body: JSON.stringify({ providerId: provider.id })
             });
-            showSuccess(`${provider.name} connected using ${result.modelId} in ${result.responseTimeMs} ms.`);
+            showSuccess(result.modelId
+              ? `${provider.name} connected using ${result.modelId} in ${result.responseTimeMs} ms.`
+              : `${provider.name} catalogue connected in ${result.responseTimeMs} ms; no inference request was sent.`);
             await loadAIControlCenter();
           } catch (error) {
             showError(error.message);
@@ -438,13 +443,21 @@
           make("strong", "", `${model.providerId} · ${model.name}`),
           make("small", "", `ID: ${model.id} · Free verification: ${model.freeStatus} · ${model.enabled ? "enabled" : "disabled"}`)
         );
+        if (model.providerId === "mistral") {
+          details.append(make("small", "", "Mistral's model catalogue does not establish free-tier eligibility. Review the current official pricing and account terms before verifying."));
+          const pricing = make("a", "platform-link", "Mistral official inference pricing");
+          pricing.href = "https://docs.mistral.ai/inference/pricing";
+          pricing.target = "_blank";
+          pricing.rel = "noopener noreferrer";
+          details.append(pricing);
+        }
         const actions = make("div", "platform-actions");
         const verify = make("button", "platform-button secondary", model.freeStatus === "verified_free" ? "Revoke free verification" : "Verify free tier");
         verify.type = "button";
         verify.addEventListener("click", async () => {
           const verified = model.freeStatus !== "verified_free";
           const prompt = verified
-            ? `Confirm that ${model.id} currently qualifies for the provider's free tier. The model will remain disabled until separately enabled.`
+            ? `Confirm that ${model.id} currently qualifies for the provider's free tier based on current official pricing and account terms. The model will remain disabled until separately enabled.`
             : `Revoke free-tier verification for ${model.id}? The model will be disabled.`;
           if (!window.confirm(prompt)) return;
           verify.disabled = true;
