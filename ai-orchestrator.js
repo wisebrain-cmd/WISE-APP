@@ -88,7 +88,7 @@ function classifyProviderError(status, body, cause) {
 
 function providerError(provider, status, body, cause) {
   const category = classifyProviderError(status, body, cause);
-  const messages = {
+  const aggregateMessages = {
     authentication_failure: "The provider rejected the configured credentials.",
     rate_limited: "The provider reached a rate limit. Try another provider.",
     credits_unavailable: "The provider has no usable free capacity or billing is required.",
@@ -96,7 +96,7 @@ function providerError(provider, status, body, cause) {
     network_failure: "The provider could not be reached.",
     unavailable: "The provider is temporarily unavailable."
   };
-  const error = new Error(messages[category]);
+  const error = new Error(aggregateMessages[category]);
   error.provider = provider;
   error.category = category;
   error.httpStatus = Number.isInteger(status) ? status : null;
@@ -106,8 +106,7 @@ function providerError(provider, status, body, cause) {
 }
 
 function isFreeOnlySetting(value) {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "string") return value.toLowerCase() !== "false";
+  void value;
   return true;
 }
 
@@ -123,6 +122,10 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     lastReason: null,
     lastSwitchedAt: null
   };
+  let openRouterCatalog = [];
+  let openRouterCatalogExpiresAt = 0;
+  const quotaLimits = new Map();
+  const quotaReservations = new Map();
 
   async function loadSettings() {
     if (!db) return;
@@ -130,16 +133,75 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     if (!row?.settingsJson) return;
     try {
       const saved = JSON.parse(row.settingsJson);
-      state.freeOnly = typeof saved.freeOnly === "boolean" ? saved.freeOnly : state.freeOnly;
+      state.freeOnly = true;
+      for (const [providerId, limit] of Object.entries(saved.dailyRequestLimits || {})) {
+        if (PROVIDER_DEFINITIONS.some(provider => provider.id === providerId)
+          && Number.isSafeInteger(limit) && limit >= 0) quotaLimits.set(providerId, limit);
+      }
     } catch {}
   }
 
   async function saveSettings(patch) {
-    if (typeof patch.freeOnly === "boolean") state.freeOnly = patch.freeOnly;
+    if (patch.freeOnly === false) {
+      const error = new Error("Free-tier-only mode cannot be disabled.");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    function dailyLimit(providerId) {
+      if (quotaLimits.has(providerId)) return quotaLimits.get(providerId);
+      const envKey = `AI_${providerId.toUpperCase()}_DAILY_REQUEST_LIMIT`;
+      const value = Number(env[envKey] ?? env.AI_DAILY_REQUEST_LIMIT);
+      return Number.isSafeInteger(value) && value > 0 ? value : 0;
+    }
+
+    async function reserveQuota(providerId) {
+      const limit = dailyLimit(providerId);
+      if (!limit) return false;
+      let used = 0;
+      if (db) {
+        const since = db.isPostgres
+          ? "date_trunc('day', CURRENT_TIMESTAMP)"
+          : "datetime('now', 'start of day')";
+        const row = await db.get(`SELECT COUNT(*) AS requests FROM ai_usage_records
+          WHERE provider_id = ? AND created_at >= ${since}`, [providerId]);
+        used = Number(row?.requests || 0);
+      }
+      const reserved = quotaReservations.get(providerId) || 0;
+      if (used + reserved >= limit) return false;
+      quotaReservations.set(providerId, reserved + 1);
+      return true;
+    }
+
+    function releaseQuota(providerId) {
+      const reserved = quotaReservations.get(providerId) || 0;
+      if (reserved <= 1) quotaReservations.delete(providerId);
+      else quotaReservations.set(providerId, reserved - 1);
+    }
+    state.freeOnly = true;
+    if (patch.dailyRequestLimits !== undefined) {
+      if (!patch.dailyRequestLimits || typeof patch.dailyRequestLimits !== "object" || Array.isArray(patch.dailyRequestLimits)) {
+        const error = new Error("Daily request limits must be an object keyed by provider.");
+        error.statusCode = 400;
+        throw error;
+      }
+      const nextLimits = new Map();
+      for (const [providerId, value] of Object.entries(patch.dailyRequestLimits)) {
+        if (!PROVIDER_DEFINITIONS.some(provider => provider.id === providerId)
+          || !Number.isSafeInteger(value) || value < 0 || value > 100000) {
+          const error = new Error("Daily request limits must be integers between 0 and 100000 for supported providers.");
+          error.statusCode = 400;
+          throw error;
+        }
+        nextLimits.set(providerId, value);
+      }
+      quotaLimits.clear();
+      for (const [providerId, limit] of nextLimits) quotaLimits.set(providerId, limit);
+    }
     if (!db) return;
     await db.run(`INSERT INTO ai_admin_settings (id, settings_json, updated_at) VALUES (1, ?, CURRENT_TIMESTAMP)
       ON CONFLICT (id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at`,
-    [JSON.stringify({ freeOnly: state.freeOnly })]);
+    [JSON.stringify({ freeOnly: true, dailyRequestLimits: Object.fromEntries(quotaLimits) })]);
   }
 
   function providerStatus(definition) {
@@ -150,9 +212,13 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
       name: definition.name,
       configured: Boolean(key && accountReady),
       credentialStatus: !key ? "missing" : !accountReady ? "missing_account_id" : "configured",
-      freeStatus: "unverified",
-      enabled: Boolean(key && accountReady),
+      freeStatus: definition.id === "openrouter" ? "verified_free_model_ids_only" : "unverified",
+      enabled: false,
       defaultModel: env[definition.modelEnv] || definition.defaultModel,
+      connectionStatus: "unknown",
+      responseTimeMs: null,
+      lastSuccessfulTestAt: null,
+      lastTestAt: null,
       capabilities: definition.capabilities,
       lastSuccessAt: null,
       lastError: null,
@@ -160,30 +226,31 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     };
   }
 
-  async function refreshOpenRouterModels() {
+  async function refreshOpenRouterModels({ force = false } = {}) {
+    if (!force && openRouterCatalogExpiresAt > Date.now()) return openRouterCatalog;
     const key = env.OPENROUTER_API_KEY;
     if (!key) return [];
-    try {
-      const response = await fetchImpl("https://openrouter.ai/api/v1/models", {
-        headers: { Authorization: `Bearer ${key}` },
-        signal: AbortSignal.timeout(15000)
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw providerError("openrouter", response.status, data);
-      return (data.data || [])
-        .filter(model => model?.id && model.id.endsWith(":free"))
-        .map(model => ({
-          id: model.id,
-          providerId: "openrouter",
-          name: model.name || model.id,
-          freeStatus: "verified_free",
-          enabled: true,
-          capabilities: ["text", "coding", "reasoning", "image"],
-          priority: 100
-        }));
-    } catch (error) {
-      throw error;
-    }
+    const response = await fetchImpl("https://openrouter.ai/api/v1/models", {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15000)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw providerError("openrouter", response.status, data);
+    openRouterCatalog = (data.data || [])
+      .filter(model => typeof model?.id === "string" && model.id.endsWith(":free"))
+      .map(model => ({
+        id: model.id,
+        providerId: "openrouter",
+        name: model.name || model.id,
+        freeStatus: "verified_free",
+        enabled: true,
+        capabilities: model.architecture?.input_modalities?.includes("image")
+          ? ["text", "coding", "reasoning", "image"]
+          : ["text", "coding", "reasoning"],
+        priority: 100
+      }));
+    openRouterCatalogExpiresAt = Date.now() + 5 * 60 * 1000;
+    return openRouterCatalog;
   }
 
   async function refreshModels() {
@@ -200,7 +267,7 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
       }];
     });
     try {
-      models.push(...await refreshOpenRouterModels());
+      models.push(...await refreshOpenRouterModels({ force: true }));
     } catch (error) {
       // Keep catalogue refresh explicit and non-destructive; the provider may still be retried by credential tests.
     }
@@ -210,7 +277,7 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
           VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
           ON CONFLICT (id) DO UPDATE SET provider_id = excluded.provider_id, name = excluded.name,
           capabilities_json = excluded.capabilities_json, free_status = excluded.free_status,
-          enabled = excluded.enabled, priority = excluded.priority, updated_at = excluded.updated_at`,
+          updated_at = excluded.updated_at`,
         [model.id, model.providerId, model.name, JSON.stringify(model.capabilities), model.freeStatus, model.enabled ? 1 : 0, model.priority]);
       }
     }
@@ -288,35 +355,56 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     }
   }
 
-  async function openRouterRefreshAndChoose(taskType) {
-    const models = await refreshOpenRouterModels();
-    if (!models.length) return null;
-    return { provider: PROVIDER_DEFINITIONS.find(definition => definition.id === "openrouter"), model: models[0].id };
-  }
-
   async function eligibleRoute(preference, taskType) {
-    const providers = PROVIDER_DEFINITIONS;
-    const preferred = preference === "hybrid" ? null : providers.find(definition => definition.id === preference);
-    const byCoding = ["google", "qwen", "groq", "openrouter", "nvidia", "cloudflare"];
-    const fallback = byCoding.map(id => providers.find(definition => definition.id === id)).filter(Boolean);
-    const sequence = preferred ? [preferred, ...fallback.filter(definition => definition.id !== preferred.id)] : fallback;
-    let verifiedFreeModels = [];
-    if (db) {
-      const rows = await db.all("SELECT provider_id AS providerId, id FROM ai_models WHERE enabled = 1 AND free_status = 'verified_free'");
-      verifiedFreeModels = rows || [];
+    const codingOrder = ["qwen", "groq", "google", "nvidia", "openrouter", "cloudflare"];
+    const uiOrder = ["google", "openrouter", "qwen", "groq", "cloudflare", "nvidia"];
+    const defaultOrder = ["google", "qwen", "groq", "openrouter", "nvidia", "cloudflare"];
+    const task = String(taskType || "general").toLowerCase();
+    const order = /coding|backend|frontend/.test(task) ? codingOrder
+      : /ui|ux/.test(task) ? uiOrder
+        : defaultOrder;
+    const orderedProviders = order.map(id => PROVIDER_DEFINITIONS.find(item => item.id === id)).filter(Boolean);
+    const preferred = preference === "hybrid" ? null : PROVIDER_DEFINITIONS.find(item => item.id === preference);
+    const sequence = preferred
+      ? [preferred, ...orderedProviders.filter(item => item.id !== preferred.id)]
+      : orderedProviders;
+    let openRouterModels = [];
+    if (env.OPENROUTER_API_KEY) {
+      try { openRouterModels = await refreshOpenRouterModels(); } catch {}
     }
-    return sequence.filter(definition => {
+    let models = [];
+    let assignments = [];
+    if (db) {
+      models = await db.all(`SELECT id, provider_id AS providerId, capabilities_json AS capabilitiesJson, priority
+        FROM ai_models WHERE enabled = 1 AND free_status = 'verified_free'
+        ORDER BY priority DESC, id`);
+      assignments = await db.all("SELECT agent_id AS agentId, model_id AS modelId FROM ai_model_assignments");
+    }
+    const available = sequence.flatMap(definition => {
       const key = env[definition.envKey];
       const accountReady = !definition.accountEnv || Boolean(env[definition.accountEnv]);
-      if (!key || !accountReady) return false;
-      if (definition.id === "openrouter") {
-        return true;
-      }
-      if (state.freeOnly) {
-        return verifiedFreeModels.some(model => model.providerId === definition.id);
-      }
-      return true;
+      if (!key || !accountReady) return [];
+      const verified = definition.id === "openrouter"
+        ? openRouterModels.filter(model => !db || models.some(saved => saved.id === model.id && saved.providerId === definition.id))
+        : models.filter(model => model.providerId === definition.id);
+      const taskAssignment = assignments.find(item => item.agentId === taskType);
+      const assigned = taskAssignment && verified.find(model => model.id === taskAssignment.modelId);
+      const compatible = verified.filter(model => {
+        let capabilities = [];
+        try { capabilities = JSON.parse(model.capabilitiesJson || "[]"); } catch {}
+        return !/image|ui|ux/.test(task) || capabilities.includes("image") || definition.id !== "openrouter";
+      });
+      const sorted = assigned && compatible.some(model => model.id === assigned.id)
+        ? [assigned, ...compatible.filter(model => model.id !== assigned.id)]
+        : compatible;
+      return sorted.map(model => ({ definition, modelId: model.id }));
     });
+    const assignment = assignments.find(item => item.agentId === taskType);
+    if (assignment) {
+      const assignedRoute = available.find(route => route.modelId === assignment.modelId);
+      if (assignedRoute) return [assignedRoute, ...available.filter(route => route.modelId !== assignment.modelId)];
+    }
+    return available;
   }
 
   async function openAICompatible(definition, model, messages) {
@@ -359,15 +447,9 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     return { text, provider: "cloudflare", model, inputTokens: 0, outputTokens: 0 };
   }
 
-  async function request(definition, messages, taskType) {
+  async function request(definition, model, messages) {
     if (state.circuitOpenUntil.get(definition.id) > Date.now()) {
       throw providerError(definition.id, 503, { error: "Circuit breaker open" });
-    }
-    let model = env[definition.modelEnv] || definition.defaultModel;
-    if (definition.id === "openrouter") {
-      const choice = await openRouterRefreshAndChoose(taskType);
-      if (!choice) throw providerError("openrouter", 404, { error: "No verified free model is available" });
-      model = choice.model;
     }
     if (definition.id === "cloudflare") return requestCloudflare(definition, model, messages);
     return openAICompatible(definition, model, messages);
@@ -389,20 +471,31 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
     }
     const attempts = [];
     let previousProvider = state.activeProvider;
-    for (const definition of sequence) {
+    let lastFailureCategory = null;
+    for (const route of sequence) {
+      const { definition, modelId } = route;
       try {
-        const result = await request(definition, messages, taskType);
+        const result = await request(definition, modelId, messages);
         attempts.push({ provider: result.provider, model: result.model, status: "available", checkedAt: new Date().toISOString() });
         await recordUsage({ providerId: result.provider, modelId: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, success: true, taskType });
         if (state.activeProvider && state.activeProvider !== result.provider) {
-          await recordFailover({ previousProvider, providerId: result.provider, modelId: result.model, reason: "Automatic provider switch" });
+          await recordFailover({
+            previousProvider,
+            providerId: result.provider,
+            modelId: result.model,
+            reason: `Automatic failover after ${lastFailureCategory || "provider change"}`
+          });
         } else if (!state.activeProvider) {
           state.activeProvider = result.provider;
           state.activeModel = result.model;
         }
         state.circuitOpenUntil.delete(definition.id);
         return { ...result, providerAttempts: attempts };
-      } catch (error) {
+      } catch (originalError) {
+        const error = originalError.category
+          ? originalError
+          : providerError(definition.id, null, null, originalError);
+        lastFailureCategory = error.category;
         attempts.push({
           provider: definition.id,
           status: error.category || "unavailable",
@@ -410,15 +503,27 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
           retryable: Boolean(error.retryable),
           checkedAt: new Date().toISOString()
         });
-        await recordUsage({ providerId: definition.id, modelId: env[definition.modelEnv] || definition.defaultModel, success: false, taskType, errorCategory: error.category });
-        if (error.category === "rate_limited" || error.category === "unavailable" || error.category === "network_failure") {
+        await recordUsage({ providerId: definition.id, modelId, success: false, taskType, errorCategory: error.category });
+        if (["rate_limited", "unavailable", "network_failure"].includes(error.category)) {
           state.circuitOpenUntil.set(definition.id, Date.now() + 60 * 1000);
+        } else if (error.category === "authentication_failure") {
+          state.circuitOpenUntil.set(definition.id, Date.now() + 5 * 60 * 1000);
         }
       }
     }
-    const error = new Error("All eligible free AI providers are unavailable.");
+    const categoryPriority = ["authentication_failure", "configuration_invalid", "credits_unavailable", "rate_limited", "network_failure", "unavailable"];
+    const category = categoryPriority.find(candidate => attempts.some(attempt => attempt.status === candidate)) || "unavailable";
+    const aggregateMessages = {
+      authentication_failure: "The provider could not authenticate the configured credentials.",
+      configuration_invalid: "The provider rejected the configured model or request configuration.",
+      credits_unavailable: "Provider credits or quota are unavailable.",
+      rate_limited: "The provider rate limit reached. Try again later.",
+      network_failure: "The provider could not be reached.",
+      unavailable: "All eligible AI providers are unavailable."
+    };
+    const error = new Error(aggregateMessages[category]);
     error.provider = "hybrid";
-    error.category = "unavailable";
+    error.category = category;
     error.retryable = attempts.some(attempt => attempt.retryable);
     error.providerAttempts = attempts;
     error.statusCode = 503;
@@ -439,6 +544,16 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
       error.statusCode = 503;
       error.category = "configuration_missing";
       throw error;
+    }
+    await loadSettings();
+    if (state.freeOnly && providerId !== "openrouter" && db) {
+      const verified = await db.get("SELECT id FROM ai_models WHERE provider_id = ? AND enabled = 1 AND free_status = 'verified_free'", [providerId]);
+      if (!verified) {
+        const error = new Error("The provider model is not verified for free usage, so no paid or unverified request was sent.");
+        error.statusCode = 409;
+        error.category = "configuration_invalid";
+        throw error;
+      }
     }
     try {
       const result = await request(definition, [
@@ -477,6 +592,15 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
 
   async function setModelEnabled(modelId, enabled) {
     if (!db) throw new Error("Model settings require database persistence.");
+    await loadSettings();
+    if (enabled && state.freeOnly) {
+      const model = await db.get("SELECT free_status AS freeStatus FROM ai_models WHERE id = ?", [modelId]);
+      if (!model || model.freeStatus !== "verified_free") {
+        const error = new Error("Only verified free models can be enabled while free-tier-only mode is active.");
+        error.statusCode = 409;
+        throw error;
+      }
+    }
     const result = await db.run("UPDATE ai_models SET enabled = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [enabled ? 1 : 0, modelId]);
     if (result?.changes === 0) {
       const error = new Error("Model was not found.");
@@ -487,10 +611,19 @@ function createAIOrchestrator({ db = null, env = process.env, fetchImpl = global
 
   async function assignModel(agentId, modelId) {
     if (!db) throw new Error("Model assignments require database persistence.");
+    await loadSettings();
     if (!AGENT_ASSIGNMENT_IDS.has(agentId)) {
       const error = new Error("Agent is not supported.");
       error.statusCode = 404;
       throw error;
+    }
+    if (state.freeOnly) {
+      const model = await db.get("SELECT free_status AS freeStatus FROM ai_models WHERE id = ? AND enabled = 1", [modelId]);
+      if (!model || model.freeStatus !== "verified_free") {
+        const error = new Error("Only enabled, verified-free models can be assigned while free-tier-only mode is active.");
+        error.statusCode = 409;
+        throw error;
+      }
     }
     await db.run(`INSERT INTO ai_model_assignments (agent_id, model_id, updated_at)
       VALUES (?, ?, CURRENT_TIMESTAMP)

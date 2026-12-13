@@ -59,13 +59,21 @@ test("agent execution fails safely when no provider credentials exist", async t 
   const run = createRun({ filePath, task: "Review the homepage", userId: 101 });
   const previousOpenAI = process.env.OPENAI_API_KEY;
   const previousHF = process.env.HF_TOKEN;
+  const previousGroq = process.env.GROQ_API_KEY;
+  const previousFreeOnly = process.env.AI_FREE_TIER_ONLY;
   delete process.env.OPENAI_API_KEY;
   delete process.env.HF_TOKEN;
+  delete process.env.GROQ_API_KEY;
+  process.env.AI_FREE_TIER_ONLY = "false";
   t.after(() => {
     if (previousOpenAI === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = previousOpenAI;
     if (previousHF === undefined) delete process.env.HF_TOKEN;
     else process.env.HF_TOKEN = previousHF;
+    if (previousGroq === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousGroq;
+    if (previousFreeOnly === undefined) delete process.env.AI_FREE_TIER_ONLY;
+    else process.env.AI_FREE_TIER_ONLY = previousFreeOnly;
   });
 
   const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
@@ -77,13 +85,13 @@ test("agent execution fails safely when no provider credentials exist", async t 
 
   const selected = createRun({
     filePath, task: "Review session settings", userId: 101,
-    enabledAgents: ["qa"], providerPreference: "openai"
+    enabledAgents: ["qa"], providerPreference: "groq"
   });
   const selectedResult = await runAgentTeam({ filePath, runId: selected.id, userId: 101 });
   assert.equal(selectedResult.status, "failed");
   assert.equal(selectedResult.results.length, 1);
   assert.equal(selectedResult.results[0].agentId, "qa");
-  assert.match(selectedResult.results[0].output, /OpenAI is not configured on the server/);
+  assert.match(selectedResult.results[0].output, /No verified free AI provider is available|No AI provider is configured/);
 });
 
 test("provider authentication failures are classified without returning response details", async t => {
@@ -93,17 +101,21 @@ test("provider authentication failures are classified without returning response
     task: "Check provider handling",
     userId: 101,
     enabledAgents: ["qa"],
-    providerPreference: "openai"
+    providerPreference: "groq"
   });
-  const previousKey = process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GROQ_API_KEY;
   const previousFetch = global.fetch;
-  process.env.OPENAI_API_KEY = "test-provider-key";
+  const previousFreeOnly = process.env.AI_FREE_TIER_ONLY;
+  process.env.GROQ_API_KEY = "test-provider-key";
+  process.env.AI_FREE_TIER_ONLY = "false";
   global.fetch = async () => new Response(JSON.stringify({
     error: { message: "Authorization failed; api_key=sk-secret-value-that-must-not-leak" }
   }), { status: 401, headers: { "Content-Type": "application/json" } });
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+    if (previousFreeOnly === undefined) delete process.env.AI_FREE_TIER_ONLY;
+    else process.env.AI_FREE_TIER_ONLY = previousFreeOnly;
     global.fetch = previousFetch;
   });
 
@@ -117,12 +129,16 @@ test("provider authentication failures are classified without returning response
 
 test("provider rate limits and credit failures are reported with safe retry guidance", async t => {
   const filePath = temporaryStore(t);
-  const previousKey = process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GROQ_API_KEY;
   const previousFetch = global.fetch;
-  process.env.OPENAI_API_KEY = "test-provider-key";
+  const previousFreeOnly = process.env.AI_FREE_TIER_ONLY;
+  process.env.AI_FREE_TIER_ONLY = "false";
+  process.env.GROQ_API_KEY = "test-provider-key";
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+    if (previousFreeOnly === undefined) delete process.env.AI_FREE_TIER_ONLY;
+    else process.env.AI_FREE_TIER_ONLY = previousFreeOnly;
     global.fetch = previousFetch;
   });
 
@@ -135,7 +151,7 @@ test("provider rate limits and credit failures are reported with safe retry guid
     });
     const run = createRun({
       filePath, task: "Test provider status", userId: 101,
-      enabledAgents: ["qa"], providerPreference: "openai"
+      enabledAgents: ["qa"], providerPreference: "groq"
     });
     const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
     assert.equal(result.status, "failed");
@@ -154,17 +170,21 @@ test("invalid provider configuration is not marked retryable", async t => {
     task: "Check invalid provider model configuration",
     userId: 101,
     enabledAgents: ["qa"],
-    providerPreference: "openai"
+    providerPreference: "groq"
   });
-  const previousKey = process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GROQ_API_KEY;
   const previousFetch = global.fetch;
-  process.env.OPENAI_API_KEY = "test-provider-key";
+  const previousFreeOnly = process.env.AI_FREE_TIER_ONLY;
+  process.env.AI_FREE_TIER_ONLY = "false";
+  process.env.GROQ_API_KEY = "test-provider-key";
   global.fetch = async () => new Response(JSON.stringify({ error: { message: "Invalid model" } }), {
     status: 404, headers: { "Content-Type": "application/json" }
   });
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+    if (previousFreeOnly === undefined) delete process.env.AI_FREE_TIER_ONLY;
+    else process.env.AI_FREE_TIER_ONLY = previousFreeOnly;
     global.fetch = previousFetch;
   });
 
@@ -183,11 +203,13 @@ test("retry queues only transiently failed agents once", async t => {
     task: "Review transient provider recovery",
     userId: 101,
     enabledAgents: ["frontend", "backend"],
-    providerPreference: "openai"
+    providerPreference: "groq"
   });
-  const previousKey = process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GROQ_API_KEY;
   const previousFetch = global.fetch;
-  process.env.OPENAI_API_KEY = "test-provider-key";
+  const previousFreeOnly = process.env.AI_FREE_TIER_ONLY;
+  process.env.AI_FREE_TIER_ONLY = "false";
+  process.env.GROQ_API_KEY = "test-provider-key";
   global.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
     if (body.messages[0].content.includes("Frontend Developer")) {
@@ -200,8 +222,10 @@ test("retry queues only transiently failed agents once", async t => {
     });
   };
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+    if (previousFreeOnly === undefined) delete process.env.AI_FREE_TIER_ONLY;
+    else process.env.AI_FREE_TIER_ONLY = previousFreeOnly;
     global.fetch = previousFetch;
   });
 
@@ -231,12 +255,14 @@ test("partial provider failures are reported as completed with errors", async t 
     task: "Review deployment",
     userId: 101,
     enabledAgents: ["frontend", "backend"],
-    providerPreference: "openai"
+    providerPreference: "groq"
   });
-  const previousKey = process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GROQ_API_KEY;
   const previousFetch = global.fetch;
+  const previousFreeOnly = process.env.AI_FREE_TIER_ONLY;
+  process.env.AI_FREE_TIER_ONLY = "false";
   let callCount = 0;
-  process.env.OPENAI_API_KEY = "test-provider-key";
+  process.env.GROQ_API_KEY = "test-provider-key";
   global.fetch = async () => {
     callCount += 1;
     if (callCount === 1) {
@@ -249,8 +275,10 @@ test("partial provider failures are reported as completed with errors", async t 
     });
   };
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+    if (previousFreeOnly === undefined) delete process.env.AI_FREE_TIER_ONLY;
+    else process.env.AI_FREE_TIER_ONLY = previousFreeOnly;
     global.fetch = previousFetch;
   });
 

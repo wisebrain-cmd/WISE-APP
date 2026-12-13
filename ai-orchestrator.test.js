@@ -51,7 +51,7 @@ test("paid-only model identifiers are filtered from the OpenRouter catalogue", a
   });
   await assert.rejects(
     ai.complete({ messages: [{ role: "user", content: "hello" }] }),
-    error => error.category === "unavailable"
+    error => error.category === "configuration_invalid"
   );
 });
 
@@ -87,6 +87,6 @@ test("invalid provider credentials return a classified error", async () => {
   });
   await assert.rejects(
     ai.complete({ messages: [{ role: "user", content: "hello" }], preference: "groq" }),
-    error => error.category === "unavailable" && Array.isArray(error.providerAttempts)
+    error => error.category === "authentication_failure" && Array.isArray(error.providerAttempts)
   );
 });

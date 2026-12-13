@@ -63,7 +63,7 @@ function createRun({ filePath, store, task, userId, autonomous = false, approval
     error.statusCode = 400;
     throw error;
   }
-  if (!["hybrid", "google", "qwen", "groq", "openrouter", "cloudflare", "nvidia", "openai", "huggingface"].includes(providerPreference)) {
+  if (!["hybrid", "google", "qwen", "groq", "openrouter", "cloudflare", "nvidia"].includes(providerPreference)) {
     const error = new Error("Choose a supported AI provider preference.");
     error.statusCode = 400;
     throw error;
@@ -312,26 +312,7 @@ async function requestHuggingFace(messages) {
 }
 
 async function callHybrid(messages, providerPreference = "hybrid", orchestrator = null) {
-  if (!orchestrator) {
-    if (providerPreference === "openai") return requestOpenAI(messages);
-    if (providerPreference === "huggingface") return requestHuggingFace(messages);
-    try {
-      return await requestOpenAI(messages);
-    } catch (openAIError) {
-      try {
-        return await requestHuggingFace(messages);
-      } catch {
-        const error = new Error("No AI provider is configured on the server.");
-        error.provider = "hybrid";
-        error.category = "configuration_missing";
-        error.retryable = false;
-        error.providerAttempts = [];
-        error.statusCode = 503;
-        throw error;
-      }
-    }
-  }
-  const ai = orchestrator;
+  const ai = orchestrator || createAIOrchestrator();
   return ai.complete({
     messages,
     preference: providerPreference,

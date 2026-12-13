@@ -3,6 +3,7 @@ const path = require("node:path");
 const { createDatabase } = require("./database");
 const { createPostgresAgentRunStore } = require("./agent-run-store");
 const { startAgentWorker } = require("./agent-worker");
+const { createAIOrchestrator } = require("./ai-orchestrator");
 
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
 const db = createDatabase({ dataDir, adminUserIds: [], production: true, syncAdminRoles: false });
@@ -57,12 +58,14 @@ async function onRunComplete(run) {
 async function main() {
   await db.ready;
   const store = createPostgresAgentRunStore(db.pool);
+  const orchestrator = createAIOrchestrator({ db });
   const worker = startAgentWorker({
     store,
     pollMs: Number(process.env.AGENT_POLL_MS) || 5000,
     concurrency: Number(process.env.AGENT_CONCURRENCY) || 2,
     onRunStart,
-    onRunComplete
+    onRunComplete,
+    orchestrator
   });
   const keepAlive = setInterval(() => {}, 60_000);
   console.log("WSE Adventures shared agent worker started.");
