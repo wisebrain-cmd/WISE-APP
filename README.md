@@ -64,7 +64,17 @@ Keep this configuration under operator control. Do not preconfigure an ID before
 
 ## AI provider configuration
 
-Set `OPENAI_API_KEY` and/or `HF_TOKEN` on the server. Optional model names are `OPENAI_MODEL` and `HF_MODEL`. `GITHUB_TOKEN` and `GITHUB_REPOSITORY` configure the server-side GitHub integration. Never place these credentials in frontend files or expose them through API responses.
+Set provider credentials on the server only:
+
+- `GOOGLE_AI_API_KEY` and optional `GOOGLE_AI_MODEL`
+- `QWEN_API_KEY` and optional `QWEN_MODEL`
+- `GROQ_API_KEY` and optional `GROQ_MODEL`
+- `OPENROUTER_API_KEY` and optional `OPENROUTER_MODEL`
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and optional `CLOUDFLARE_MODEL`
+- `NVIDIA_API_KEY` and optional `NVIDIA_MODEL`
+- `AI_FREE_TIER_ONLY=true` enables the default free-only routing policy
+
+Legacy `OPENAI_API_KEY`, `OPENAI_MODEL`, `HF_TOKEN`, and `HF_MODEL` remain unsupported for the new centralized provider registry. `GITHUB_TOKEN` and `GITHUB_REPOSITORY` configure the server-side GitHub integration. Never place credentials in frontend files or expose them through API responses.
 
 Provider health is based on the latest recorded actual request. There are no scheduled or manual probe requests. Authentication, invalid configuration, rate limiting, credit/quota, and transient service errors are reported without returning provider response bodies or credentials.
 
@@ -76,7 +86,7 @@ New tasks normally wait for administrator approval. A retry creates a new queued
 
 ## Configuration and security
 
-Required: `SESSION_SECRET` (at least 32 characters). Production also requires `DATABASE_URL`, `APP_BASE_URL`, `RESEND_API_KEY`, and `EMAIL_FROM`. Set `EMAIL_PROVIDER=resend` for production; local development defaults to `console` and prints email links in the server output. Common optional values: `NODE_ENV`, `PORT`, `DATA_DIR`, `PG_POOL_MAX`, `ADMIN_USER_IDS`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `HF_TOKEN`, `HF_MODEL`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `AGENT_WORKER_ENABLED`, `AGENT_POLL_MS`, and `AGENT_CONCURRENCY`.
+Required: `SESSION_SECRET` (at least 32 characters). Production also requires `DATABASE_URL`, `APP_BASE_URL`, `RESEND_API_KEY`, and `EMAIL_FROM`. Set `EMAIL_PROVIDER=resend` for production; local development defaults to `console` and prints email links in the server output. Common optional values: `NODE_ENV`, `PORT`, `DATA_DIR`, `PG_POOL_MAX`, `ADMIN_USER_IDS`, `GOOGLE_AI_API_KEY`, `GOOGLE_AI_MODEL`, `QWEN_API_KEY`, `QWEN_MODEL`, `GROQ_API_KEY`, `GROQ_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL`, `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `AI_FREE_TIER_ONLY`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `AGENT_WORKER_ENABLED`, `AGENT_POLL_MS`, and `AGENT_CONCURRENCY`.
 
 Protected endpoints verify the server-side session and, for administrator operations, the stored administrator role. State-changing requests use CSRF protection. Passwords are bcrypt-hashed, authentication and agent-control requests are rate limited, user-specific data is scoped to the signed-in account, and provider credentials remain server-side.
 

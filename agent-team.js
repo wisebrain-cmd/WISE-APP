@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { createAIOrchestrator } = require("./ai-orchestrator");
 
 const AGENTS = [
   {
@@ -62,7 +63,7 @@ function createRun({ filePath, store, task, userId, autonomous = false, approval
     error.statusCode = 400;
     throw error;
   }
-  if (!["hybrid", "openai", "huggingface"].includes(providerPreference)) {
+  if (!["hybrid", "google", "qwen", "groq", "openrouter", "cloudflare", "nvidia", "openai", "huggingface"].includes(providerPreference)) {
     const error = new Error("Choose a supported AI provider preference.");
     error.statusCode = 400;
     throw error;
@@ -266,10 +267,15 @@ async function requestOpenAI(messages) {
     if (!response.ok) throw providerFailure("openai", response.status, data);
     const result = data.choices?.[0]?.message?.content;
     if (typeof result !== "string" || !result.trim()) throw providerFailure("openai", 502);
-    return { text: result.trim(), provider: "openai" };
+    return { text: result.trim(), provider: "openai", providerAttempts: [{ provider: "openai", status: "available", checkedAt: new Date().toISOString() }] };
   } catch (error) {
-    if (error.provider) throw error;
-    throw providerFailure("openai", null, null, error);
+    if (error.provider) {
+      if (!error.providerAttempts) error.providerAttempts = [{ provider: "openai", status: error.category, httpStatus: error.httpStatus, checkedAt: new Date().toISOString() }];
+      throw error;
+    }
+    const classified = providerFailure("openai", null, null, error);
+    classified.providerAttempts = [{ provider: "openai", status: classified.category, checkedAt: new Date().toISOString() }];
+    throw classified;
   }
 }
 
@@ -293,65 +299,50 @@ async function requestHuggingFace(messages) {
     if (!response.ok) throw providerFailure("huggingface", response.status, data);
     const result = data.choices?.[0]?.message?.content;
     if (typeof result !== "string" || !result.trim()) throw providerFailure("huggingface", 502);
-    return { text: result.trim(), provider: "huggingface" };
+    return { text: result.trim(), provider: "huggingface", providerAttempts: [{ provider: "huggingface", status: "available", checkedAt: new Date().toISOString() }] };
   } catch (error) {
-    if (error.provider) throw error;
-    throw providerFailure("huggingface", null, null, error);
+    if (error.provider) {
+      if (!error.providerAttempts) error.providerAttempts = [{ provider: "huggingface", status: error.category, httpStatus: error.httpStatus, checkedAt: new Date().toISOString() }];
+      throw error;
+    }
+    const classified = providerFailure("huggingface", null, null, error);
+    classified.providerAttempts = [{ provider: "huggingface", status: classified.category, checkedAt: new Date().toISOString() }];
+    throw classified;
   }
 }
 
-async function callHybrid(messages, providerPreference = "hybrid") {
-  const attempts = [];
-  if (providerPreference === "openai") {
+async function callHybrid(messages, providerPreference = "hybrid", orchestrator = null) {
+  if (!orchestrator) {
+    if (providerPreference === "openai") return requestOpenAI(messages);
+    if (providerPreference === "huggingface") return requestHuggingFace(messages);
     try {
-      const result = await requestOpenAI(messages);
-      return { ...result, providerAttempts: [{ provider: result.provider, status: "available", checkedAt: new Date().toISOString() }] };
-    } catch (error) {
-      attempts.push({ provider: error.provider, status: error.category, httpStatus: error.httpStatus, retryable: error.retryable, checkedAt: new Date().toISOString() });
-      error.providerAttempts = attempts;
-      throw error;
+      return await requestOpenAI(messages);
+    } catch (openAIError) {
+      try {
+        return await requestHuggingFace(messages);
+      } catch {
+        const error = new Error("No AI provider is configured on the server.");
+        error.provider = "hybrid";
+        error.category = "configuration_missing";
+        error.retryable = false;
+        error.providerAttempts = [];
+        error.statusCode = 503;
+        throw error;
+      }
     }
   }
-  if (providerPreference === "huggingface") {
-    try {
-      const result = await requestHuggingFace(messages);
-      return { ...result, providerAttempts: [{ provider: result.provider, status: "available", checkedAt: new Date().toISOString() }] };
-    } catch (error) {
-      attempts.push({ provider: error.provider, status: error.category, httpStatus: error.httpStatus, retryable: error.retryable, checkedAt: new Date().toISOString() });
-      error.providerAttempts = attempts;
-      throw error;
-    }
-  }
-  if (process.env.OPENAI_API_KEY) {
-    try {
-      const result = await requestOpenAI(messages);
-      attempts.push({ provider: result.provider, status: "available", checkedAt: new Date().toISOString() });
-      return { ...result, providerAttempts: attempts };
-    } catch (error) {
-      attempts.push({ provider: error.provider, status: error.category, httpStatus: error.httpStatus, retryable: error.retryable, checkedAt: new Date().toISOString() });
-    }
-  }
-  if (process.env.HF_TOKEN) {
-    try {
-      const result = await requestHuggingFace(messages);
-      attempts.push({ provider: result.provider, status: "available", checkedAt: new Date().toISOString() });
-      return { ...result, providerAttempts: attempts };
-    } catch (error) {
-      attempts.push({ provider: error.provider, status: error.category, httpStatus: error.httpStatus, retryable: error.retryable, checkedAt: new Date().toISOString() });
-    }
-  }
-  const error = new Error(attempts.length
-    ? "All configured AI providers are unavailable."
-    : "No AI provider is configured on the server.");
-  error.provider = attempts.length ? "hybrid" : "hybrid";
-  error.category = attempts.length ? "unavailable" : "configuration_missing";
-  error.retryable = attempts.some(attempt => attempt.retryable);
-  error.providerAttempts = attempts;
-  error.statusCode = 503;
-  throw error;
+  const ai = orchestrator;
+  return ai.complete({
+    messages,
+    preference: providerPreference,
+    taskType: "general"
+  }).catch(error => {
+    if (error.providerAttempts) return Promise.reject(error);
+    throw error;
+  });
 }
 
-async function runAgentTeam({ filePath, runId, userId, store, claimed = false }) {
+async function runAgentTeam({ filePath, runId, userId, store, claimed = false, orchestrator = null }) {
   const current = await getRun(filePath, runId, userId, store);
   if (!current) {
     const error = new Error("Agent task not found.");
@@ -381,7 +372,7 @@ async function runAgentTeam({ filePath, runId, userId, store, claimed = false })
         content: "You are the independent " + agent.name + " Agent for WSE Adventures. Your specialist focus: " + agent.focus + " Work independently from the other agents. Analyze the user's task directly and return concrete findings, risks, and proposed next steps. Do not claim to have edited files, run tests, pushed commits, merged pull requests, or deployed anything. Flag actions requiring human approval."
       },
       { role: "user", content: current.task }
-    ], current.providerPreference || "hybrid");
+    ], current.providerPreference || "hybrid", orchestrator);
     return { agentId: agent.id, agentName: agent.name, output: result.text, provider: result.provider, providerAttempts: result.providerAttempts };
   }));
 

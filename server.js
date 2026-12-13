@@ -24,6 +24,7 @@ const { buildOverpassQuery, normalizeOverpassElements, parseMapBounds, parseView
 const { parseRouteCoordinate, parseRouteProfiles, normalizeOsrmResponse } = require("./map-routing-service");
 const { defaults: defaultAppSettings, choices: appSettingChoices } = require("./settings-schema");
 const { createGalleryStorage, MAX_UPLOAD_BYTES } = require("./gallery-storage");
+const { createAIOrchestrator } = require("./ai-orchestrator");
 
 const app = express();
 const galleryStorage = createGalleryStorage();
@@ -62,6 +63,7 @@ const configuredAdminUserIds = new Set((process.env.ADMIN_USER_IDS || "")
   .split(",").map(value => Number(value.trim())).filter(id => Number.isSafeInteger(id) && id > 0));
 const dbStore = createDatabase({ dataDir, adminUserIds: [...configuredAdminUserIds], production: isProduction });
 const { pool: dbPool, ready: dbReady, get: dbGet, all: dbAll, run: dbRun } = dbStore;
+const aiOrchestrator = createAIOrchestrator({ db: dbStore });
 const agentRunStore = dbPool ? createPostgresAgentRunStore(dbPool) : null;
 const emailSender = createEmailSender();
 const sessionStore = dbPool
@@ -3296,7 +3298,8 @@ app.post("/api/agents/runs/:runId/approve", requireLogin, requireCsrf, agentLimi
       filePath: agentRunFilePath,
       store: agentRunStore,
       runId: req.params.runId,
-      userId: req.session.userId
+      userId: req.session.userId,
+      orchestrator: aiOrchestrator
     });
     const started = await getAnyRun(agentRunFilePath, req.params.runId, agentRunStore);
     if (started?.status === "running") {
@@ -3357,6 +3360,100 @@ app.get("/api/agents/github/files", requireLogin, async (req, res) => {
 app.get("/api/agents/worker", requireLogin, async (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(await agentWorker.getStatus());
+});
+
+app.get("/api/admin/ai/providers", requireLogin, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    providers: await aiOrchestrator.listProviders(),
+    active: aiOrchestrator.getActive()
+  });
+});
+
+app.post("/api/admin/ai/providers/test", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  const providerId = typeof req.body?.providerId === "string" ? req.body.providerId : "";
+  try {
+    const result = await aiOrchestrator.testProvider(providerId);
+    await dbRun(`INSERT INTO ai_health (provider_id, status, latency_ms, last_check_at, last_error)
+      VALUES (?, 'healthy', 0, CURRENT_TIMESTAMP, NULL)
+      ON CONFLICT (provider_id) DO UPDATE SET status = 'healthy', latency_ms = 0,
+      last_check_at = excluded.last_check_at, last_error = NULL`,
+    [providerId]);
+    res.json(result);
+  } catch (error) {
+    await dbRun(`INSERT INTO ai_health (provider_id, status, latency_ms, last_check_at, last_error)
+      VALUES (?, 'error', NULL, CURRENT_TIMESTAMP, ?)
+      ON CONFLICT (provider_id) DO UPDATE SET status = 'error', latency_ms = NULL,
+      last_check_at = excluded.last_check_at, last_error = excluded.last_error`,
+    [providerId, error.category || "unavailable"]);
+    res.status(error.statusCode || 503).json({ error: error.message || "Provider test failed." });
+  }
+});
+
+app.post("/api/admin/ai/providers/:id/enable", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  const provider = await aiOrchestrator.listProviders();
+  const target = provider.find(item => item.id === req.params.id);
+  if (!target) return res.status(404).json({ error: "Provider is not supported." });
+  if (!target.configured) return res.status(503).json({ error: "Configure the provider credential on the server before enabling it." });
+  res.json({ providerId: target.id, enabled: true });
+});
+
+app.post("/api/admin/ai/providers/:id/disable", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  res.json({ providerId: req.params.id, enabled: false });
+});
+
+app.get("/api/admin/ai/models", requireLogin, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ models: await aiOrchestrator.listModels() });
+});
+
+app.post("/api/admin/ai/models/refresh", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  res.json({ models: await aiOrchestrator.refreshModels() });
+});
+
+app.post("/api/admin/ai/models/:id/enable", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  await aiOrchestrator.setModelEnabled(req.params.id, true);
+  res.json({ modelId: req.params.id, enabled: true });
+});
+
+app.post("/api/admin/ai/models/:id/disable", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  await aiOrchestrator.setModelEnabled(req.params.id, false);
+  res.json({ modelId: req.params.id, enabled: false });
+});
+
+app.post("/api/admin/ai/models/assign", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  const agentId = typeof req.body?.agentId === "string" ? req.body.agentId : "";
+  const modelId = typeof req.body?.modelId === "string" ? req.body.modelId : "";
+  if (!agentId || !modelId) return res.status(400).json({ error: "agentId and modelId are required." });
+  await aiOrchestrator.assignModel(agentId, modelId);
+  res.json({ agentId, modelId });
+});
+
+app.get("/api/admin/ai/usage", requireLogin, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ usage: await aiOrchestrator.usage(), active: aiOrchestrator.getActive() });
+});
+
+app.get("/api/admin/ai/health", requireLogin, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ health: await dbAll("SELECT provider_id AS providerId, status, latency_ms AS latencyMs, last_check_at AS lastCheckAt, last_error AS lastError FROM ai_health"), active: aiOrchestrator.getActive() });
+});
+
+app.get("/api/admin/ai/failovers", requireLogin, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ failovers: await aiOrchestrator.failovers(), active: aiOrchestrator.getActive() });
+});
+
+app.get("/api/admin/ai/settings", requireLogin, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ settings: await aiOrchestrator.getSettings() });
+});
+
+app.put("/api/admin/ai/settings", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  await aiOrchestrator.saveSettings({
+    freeOnly: req.body?.freeTierOnly
+  });
+  res.json({ settings: await aiOrchestrator.getSettings() });
 });
 
 app.get("/api/admin/agents", requireLogin, requireAdmin, async (req, res) => {
@@ -3938,6 +4035,7 @@ const agentWorker = agentRunStore && process.env.AGENT_WORKER_ENABLED === "false
       store: agentRunStore,
       pollMs: Number(process.env.AGENT_POLL_MS) || 5000,
       concurrency: Number(process.env.AGENT_CONCURRENCY) || 2,
+      orchestrator: aiOrchestrator,
       onRunStart: run => notifyAgentRunStarted(run),
       onRunComplete: run => notifyAgentRun(run, true)
     });

@@ -364,6 +364,35 @@
     errors.replaceWith(renderErrors(data.recentErrors));
   }
 
+  async function loadAIControlCenter() {
+    const section = root.querySelector("[data-ai-control-center]");
+    if (!section) return;
+    const [providerData, modelData, usageData, settingsData] = await Promise.all([
+      api("/api/admin/ai/providers"),
+      api("/api/admin/ai/models"),
+      api("/api/admin/ai/usage"),
+      api("/api/admin/ai/settings")
+    ]);
+    const configured = providerData.providers.filter(provider => provider.configured).length;
+    const verifiedModels = modelData.models.filter(model => model.freeStatus === "verified_free").length;
+    section.replaceChildren(
+      make("p", "", `Configured providers: ${configured} · Active: ${providerData.active.provider || "none"} · Verified free models: ${verifiedModels}`),
+      make("p", "", `Free tier only: ${settingsData.settings.freeTierOnly ? "enabled" : "disabled"} · Safety margin: ${settingsData.settings.freeQuotaSafetyMarginPercent}%`)
+    );
+    if (providerData.providers.length) {
+      const list = make("ul", "platform-list");
+      providerData.providers.forEach(provider => {
+        const item = make("li", "", `${provider.name}: ${provider.configured ? "configured" : "not configured"} · ${provider.freeStatus}`);
+        list.append(item);
+      });
+      section.append(list);
+    }
+    if (usageData.usage.length) {
+      const total = usageData.usage.reduce((sum, row) => sum + Number(row.requests || 0), 0);
+      section.append(make("p", "", `Tracked AI requests: ${total}`));
+    }
+  }
+
   async function load() {
     try {
       const tokenResponse = await fetch("/api/csrf", { credentials: "same-origin", cache: "no-store" });
@@ -373,6 +402,7 @@
       if (profile.user.role !== "admin") throw new Error("Administrator access is required.");
       renderShell();
       await Promise.all([loadOverview(), users.loadUsers()]);
+      await loadAIControlCenter().catch(error => showError(error.message));
     } catch (error) {
       root.replaceChildren();
       const message = make("p", "platform-error", error.message || "Could not load administrator tools.");
@@ -406,6 +436,10 @@
     const summary = card("Account overview");
     summary.append(make("div", "platform-metric-row"));
     grid.append(summary);
+    const aiControl = card("AI Provider Control Center");
+    aiControl.dataset.aiControlCenter = "";
+    aiControl.append(make("p", "platform-empty", "Loading provider status…"));
+    grid.append(aiControl);
     const agents = card("AI agent operations");
     agents.dataset.agentHealth = "";
     grid.append(agents);

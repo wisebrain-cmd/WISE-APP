@@ -18,7 +18,7 @@ function writeRuns(filePath, runs) {
   fs.renameSync(temp, filePath);
 }
 
-function startAgentWorker({ filePath, store, pollMs = 5000, concurrency = 2, onRunStart, onRunComplete } = {}) {
+function startAgentWorker({ filePath, store, pollMs = 5000, concurrency = 2, onRunStart, onRunComplete, orchestrator = null } = {}) {
   if (!filePath && !store) throw new Error("A persistent agent run store is required.");
   const active = new Set();
   let stopped = true;
@@ -61,7 +61,7 @@ function startAgentWorker({ filePath, store, pollMs = 5000, concurrency = 2, onR
         if (active.has(run.id)) continue;
         active.add(run.id);
         lastActivityAt = new Date().toISOString();
-        const execution = runAgentTeam({ filePath, store, claimed: Boolean(store), runId: run.id, userId: run.userId });
+        const execution = runAgentTeam({ filePath, store, claimed: Boolean(store), runId: run.id, userId: run.userId, orchestrator });
         Promise.resolve(onRunStart?.(run)).catch(error => console.error("Agent task start notification failed:", error.message));
         execution
           .then(result => {

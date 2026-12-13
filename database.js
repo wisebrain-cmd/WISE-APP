@@ -203,7 +203,75 @@ const postgresSchema = [
     hit_count INTEGER NOT NULL CHECK (hit_count >= 0),
     reset_at TIMESTAMPTZ NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS rate_limit_buckets_expiry ON rate_limit_buckets(reset_at)`
+  `CREATE INDEX IF NOT EXISTS rate_limit_buckets_expiry ON rate_limit_buckets(reset_at)`,
+  `CREATE TABLE IF NOT EXISTS ai_models (
+    id TEXT PRIMARY KEY,
+    provider_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    capabilities_json TEXT NOT NULL DEFAULT '[]',
+    free_status TEXT NOT NULL DEFAULT 'unverified',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    priority INTEGER NOT NULL DEFAULT 100,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_model_assignments (
+    agent_id TEXT PRIMARY KEY,
+    model_id TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_health (
+    provider_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'unknown',
+    latency_ms INTEGER,
+    last_check_at TIMESTAMPTZ,
+    last_error TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_task_execution (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    task_type TEXT NOT NULL DEFAULT 'general',
+    provider_id TEXT,
+    model_id TEXT,
+    status TEXT NOT NOT NULL DEFAULT 'queued',
+    error_category TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMPTZ
+  )`,
+  `CREATE INDEX IF NOT EXISTS ai_task_execution_created ON ai_task_execution(created_at)`,
+  `CREATE TABLE IF NOT EXISTS ai_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_user_id BIGINT,
+    action TEXT NOT NULL,
+    detail TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_usage_records (
+    id BIGSERIAL PRIMARY KEY,
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    success INTEGER NOT NULL DEFAULT 0,
+    task_type TEXT NOT NULL DEFAULT 'general',
+    error_category TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS ai_usage_provider_created ON ai_usage_records(provider_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS ai_failover_history (
+    id TEXT PRIMARY KEY,
+    previous_provider_id TEXT,
+    active_provider_id TEXT NOT NULL,
+    active_model_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    switched_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS ai_failover_switched ON ai_failover_history(switched_at)`,
+  `CREATE TABLE IF NOT EXISTS ai_admin_settings (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`
 ];
 
 function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, adminUserIds = [], production = process.env.NODE_ENV === "production", syncAdminRoles = true } = {}) {
@@ -387,6 +455,56 @@ function createDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir, admin
     if (!tokenColumns.includes("target_email")) sqlite.run("ALTER TABLE account_tokens ADD COLUMN target_email TEXT");
     sqlite.run("CREATE INDEX IF NOT EXISTS account_tokens_user_purpose ON account_tokens(user_id, purpose)");
     sqlite.run("CREATE UNIQUE INDEX IF NOT EXISTS users_pending_email_unique ON users(LOWER(pending_email)) WHERE pending_email IS NOT NULL");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_models (
+      id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, name TEXT NOT NULL,
+      capabilities_json TEXT NOT NULL DEFAULT '[]', free_status TEXT NOT NULL DEFAULT 'unverified',
+      enabled INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 100,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_model_assignments (
+      agent_id TEXT PRIMARY KEY, model_id TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_health (
+      provider_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'unknown',
+      latency_ms INTEGER,
+      last_check_at TEXT,
+      last_error TEXT
+    )`);
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_task_execution (
+      id TEXT PRIMARY KEY, agent_id TEXT NOT NULL,
+      task_type TEXT NOT NULL DEFAULT 'general',
+      provider_id TEXT, model_id TEXT,
+      status TEXT NOT NULL DEFAULT 'queued',
+      error_category TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      finished_at TEXT
+    )`);
+    sqlite.run("CREATE INDEX IF NOT EXISTS ai_task_execution_created ON ai_task_execution(created_at)");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_audit_logs (
+      id TEXT PRIMARY KEY, actor_user_id INTEGER,
+      action TEXT NOT NULL, detail TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_usage_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, provider_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0, success INTEGER NOT NULL DEFAULT 0,
+      task_type TEXT NOT NULL DEFAULT 'general', error_category TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run("CREATE INDEX IF NOT EXISTS ai_usage_provider_created ON ai_usage_records(provider_id, created_at)");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_failover_history (
+      id TEXT PRIMARY KEY, previous_provider_id TEXT, active_provider_id TEXT NOT NULL,
+      active_model_id TEXT NOT NULL, reason TEXT NOT NULL,
+      switched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+    sqlite.run("CREATE INDEX IF NOT EXISTS ai_failover_switched ON ai_failover_history(switched_at)");
+    sqlite.run(`CREATE TABLE IF NOT EXISTS ai_admin_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      settings_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
 
     for (const userId of adminUserIds) sqlite.run("UPDATE users SET role = 'admin' WHERE id = ?", [userId]);
     sqlite.run("UPDATE users SET role = 'user' WHERE role = 'admin' AND id NOT IN (" + (adminUserIds.length ? adminUserIds.map(() => "?").join(",") : "-1") + ")", adminUserIds);
