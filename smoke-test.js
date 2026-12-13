@@ -707,7 +707,7 @@ async function main() {
   const secondaryLogin = await request("POST", `${baseUrl}/api/login`, {
     email: email.replace("smoke-", "settings-"), password: "new-smoke-password-123"
   }, { cookieJar: secondaryCookies, headers: { "Content-Type": "application/json", "X-CSRF-Token": JSON.parse(secondaryCsrf.body).csrfToken } });
-  if (secondaryLogin.status !== 200) throw new Error("New password could not sign in on another browser");
+  if (secondaryLogin.status !== 200) throw new Error(`New password could not sign in on another browser: HTTP ${secondaryLogin.status} ${secondaryLogin.body}`);
   const sessionsAfterLogin = await request("GET", `${baseUrl}/api/me/sessions`);
   if (sessionsAfterLogin.status !== 200 || JSON.parse(sessionsAfterLogin.body).sessions.length < 2) throw new Error("Other signed-in session was not listed");
   const logoutOtherSessions = await request("POST", `${baseUrl}/api/me/sessions/logout-others`, {}, {

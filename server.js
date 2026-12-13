@@ -564,13 +564,20 @@ const agentControlLimiter = createRateLimiter("agent-control", {
   message: { error: "Too many agent control requests. Please wait before trying again." }
 });
 
-const authLimiter = createRateLimiter("auth", {
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Too many attempts. Please wait 15 minutes and try again." }
-});
+function createAuthLimiter(prefix) {
+  return createRateLimiter(`auth-${prefix}`, {
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many attempts. Please wait 15 minutes and try again." }
+  });
+}
+const authRegistrationLimiter = createAuthLimiter("registration");
+const authVerificationLimiter = createAuthLimiter("verification");
+const authPasswordLimiter = createAuthLimiter("password");
+const authLoginLimiter = createAuthLimiter("login");
+const authDeletionLimiter = createAuthLimiter("deletion");
 
 const accountRecoveryLimiter = createRateLimiter("account-recovery", {
   windowMs: 60 * 60 * 1000,
@@ -2540,7 +2547,7 @@ app.get("/api/csrf", (req, res) => {
   res.json({ csrfToken });
 });
 
-app.post("/api/register", authLimiter, requireCsrf, async (req, res) => {
+app.post("/api/register", authRegistrationLimiter, requireCsrf, async (req, res) => {
   try {
     const { name, email, password } = req.body || {};
     if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
@@ -2634,7 +2641,7 @@ app.post("/api/password/forgot", accountRecoveryLimiter, requireCsrf, async (req
   }
 });
 
-app.post("/api/email/verify", authLimiter, requireCsrf, async (req, res) => {
+app.post("/api/email/verify", authVerificationLimiter, requireCsrf, async (req, res) => {
   try {
     const rawToken = req.body?.token;
     let purpose = "email_verification";
@@ -2696,7 +2703,7 @@ app.post("/api/email/verify", authLimiter, requireCsrf, async (req, res) => {
   }
 });
 
-app.post("/api/password/reset", authLimiter, requireCsrf, async (req, res) => {
+app.post("/api/password/reset", authPasswordLimiter, requireCsrf, async (req, res) => {
   try {
     const { token, newPassword } = req.body || {};
     if (typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128) {
@@ -2725,7 +2732,7 @@ app.post("/api/password/reset", authLimiter, requireCsrf, async (req, res) => {
   }
 });
 
-app.post("/api/login", authLimiter, requireCsrf, async (req, res) => {
+app.post("/api/login", authLoginLimiter, requireCsrf, async (req, res) => {
   try {
     const { email, password } = req.body || {};
     if (typeof email !== "string" || typeof password !== "string" || email.length > 254 || password.length > 128) {
@@ -3119,7 +3126,7 @@ app.delete("/api/me/search-history", requireLogin, requireCsrf, async (req, res)
   }
 });
 
-app.post("/api/me/password", requireLogin, requireCsrf, authLimiter, async (req, res) => {
+app.post("/api/me/password", requireLogin, requireCsrf, authPasswordLimiter, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
     if (typeof currentPassword !== "string" || typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128) {
@@ -3192,7 +3199,7 @@ app.post("/api/me/sessions/logout-others", requireLogin, requireCsrf, async (req
   }
 });
 
-app.post("/api/me/delete", requireLogin, requireCsrf, authLimiter, async (req, res) => {
+app.post("/api/me/delete", requireLogin, requireCsrf, authDeletionLimiter, async (req, res) => {
   try {
     const { password, confirmation } = req.body || {};
     if (confirmation !== "DELETE" || typeof password !== "string") {
