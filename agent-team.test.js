@@ -6,6 +6,28 @@ const path = require("node:path");
 const {
   approveRun, canRetryRun, cancelRun, createRun, getAnyRun, getRun, listRuns, rejectRun, retryRun, runAgentTeam
 } = require("./agent-team");
+const { createAIOrchestrator } = require("./ai-orchestrator");
+
+function testGroqOrchestrator() {
+  const db = {
+    isPostgres: false,
+    get: async query => query.includes("COUNT(*) AS requests") ? { requests: 0 } : null,
+    all: async query => query.includes("FROM ai_models") ? [{
+      id: "openai/gpt-oss-20b",
+      providerId: "groq",
+      capabilitiesJson: JSON.stringify(["text", "coding", "reasoning"]),
+      freeStatus: "verified_free",
+      enabled: true,
+      priority: 100
+    }] : [],
+    run: async () => ({ changes: 1 })
+  };
+  return createAIOrchestrator({
+    db,
+    env: { GROQ_API_KEY: "test-provider-key", AI_GROQ_DAILY_REQUEST_LIMIT: "100" },
+    fetchImpl: global.fetch
+  });
+}
 
 function temporaryStore(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "wse-agent-test-"));
@@ -80,7 +102,7 @@ test("agent execution fails safely when no provider credentials exist", async t 
   assert.equal(result.status, "failed");
   assert.equal(result.results.length, 5);
   assert.ok(result.results.every(item => item.failed));
-  assert.ok(result.results.every(item => /No AI provider is configured/.test(item.output)));
+  assert.ok(result.results.every(item => /No verified free AI provider is available/.test(item.output)));
   assert.ok(result.results.every(item => item.errorCategory === "configuration_missing"));
 
   const selected = createRun({
@@ -119,7 +141,7 @@ test("provider authentication failures are classified without returning response
     global.fetch = previousFetch;
   });
 
-  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
+  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101, orchestrator: testGroqOrchestrator() });
   assert.equal(result.status, "failed");
   assert.equal(result.results[0].errorCategory, "authentication_failure");
   assert.equal(result.results[0].providerAttempts[0].status, "authentication_failure");
@@ -153,7 +175,7 @@ test("provider rate limits and credit failures are reported with safe retry guid
       filePath, task: "Test provider status", userId: 101,
       enabledAgents: ["qa"], providerPreference: "groq"
     });
-    const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
+    const result = await runAgentTeam({ filePath, runId: run.id, userId: 101, orchestrator: testGroqOrchestrator() });
     assert.equal(result.status, "failed");
     assert.equal(result.results[0].errorCategory, category);
     assert.equal(result.results[0].retryable, retryable);
@@ -188,7 +210,7 @@ test("invalid provider configuration is not marked retryable", async t => {
     global.fetch = previousFetch;
   });
 
-  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
+  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101, orchestrator: testGroqOrchestrator() });
   assert.equal(result.status, "failed");
   assert.equal(result.results[0].errorCategory, "configuration_invalid");
   assert.equal(result.results[0].retryable, false);
@@ -229,7 +251,7 @@ test("retry queues only transiently failed agents once", async t => {
     global.fetch = previousFetch;
   });
 
-  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
+  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101, orchestrator: testGroqOrchestrator() });
   assert.equal(result.status, "completed_with_errors");
   assert.equal(canRetryRun(result), true);
   const retried = retryRun(filePath, result.id, 900);
@@ -282,7 +304,7 @@ test("partial provider failures are reported as completed with errors", async t 
     global.fetch = previousFetch;
   });
 
-  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101 });
+  const result = await runAgentTeam({ filePath, runId: run.id, userId: 101, orchestrator: testGroqOrchestrator() });
   assert.equal(result.status, "completed_with_errors");
   assert.equal(result.results.filter(item => item.failed).length, 1);
   assert.equal(result.results.filter(item => !item.failed).length, 1);

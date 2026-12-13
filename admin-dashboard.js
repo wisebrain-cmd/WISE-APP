@@ -377,16 +377,156 @@
     const verifiedModels = modelData.models.filter(model => model.freeStatus === "verified_free").length;
     section.replaceChildren(
       make("p", "", `Configured providers: ${configured} · Active: ${providerData.active.provider || "none"} · Verified free models: ${verifiedModels}`),
-      make("p", "", `Free tier only: ${settingsData.settings.freeTierOnly ? "enabled" : "disabled"} · Safety margin: ${settingsData.settings.freeQuotaSafetyMarginPercent}%`)
+      make("p", "", `Free tier only: enforced · Safety margin: ${settingsData.settings.freeQuotaSafetyMarginPercent}%`)
     );
     if (providerData.providers.length) {
       const list = make("ul", "platform-list");
       providerData.providers.forEach(provider => {
-        const item = make("li", "", `${provider.name}: ${provider.configured ? "configured" : "not configured"} · ${provider.freeStatus}`);
+        const item = make("li", "platform-list-item");
+        const details = make("div");
+        details.append(
+          make("strong", "", `${provider.name}: ${provider.connectionStatus}`),
+          make("small", "", `Credential: ${provider.credentialStatus} · Model: ${provider.selectedModel || "none eligible"} · Free verification: ${provider.freeStatus}`),
+          make("small", "", `Response: ${provider.responseTimeMs === null ? "not tested" : `${provider.responseTimeMs} ms`} · Last test: ${formatDate(provider.lastTestAt)} · Last success: ${formatDate(provider.lastSuccessfulTestAt)}`)
+        );
+        if (provider.lastError) details.append(make("small", "", `Last error: ${provider.lastError}`));
+        details.append(make("small", "", `Daily request limit: ${settingsData.settings.dailyRequestLimits[provider.id] || 0} (0 pauses requests)`));
+        const test = make("button", "platform-button secondary", "Test connection");
+        test.type = "button";
+        test.disabled = !provider.configured;
+        test.addEventListener("click", async () => {
+          test.disabled = true;
+          try {
+            const result = await api("/api/admin/ai/providers/test", {
+              method: "POST",
+              body: JSON.stringify({ providerId: provider.id })
+            });
+            showSuccess(`${provider.name} connected using ${result.modelId} in ${result.responseTimeMs} ms.`);
+            await loadAIControlCenter();
+          } catch (error) {
+            showError(error.message);
+            await loadAIControlCenter().catch(showError);
+          }
+        });
+        item.append(details, test);
         list.append(item);
       });
       section.append(list);
     }
+    const modelSection = make("section", "platform-section");
+    modelSection.append(make("h3", "", "Free-model eligibility"));
+    modelSection.append(make("p", "", "Non-OpenRouter models remain excluded until an administrator confirms their current provider free-tier terms. Verification never enables a model by itself."));
+    const refreshModels = make("button", "platform-button secondary", "Refresh model catalogue");
+    refreshModels.type = "button";
+    refreshModels.addEventListener("click", async () => {
+      refreshModels.disabled = true;
+      try {
+        await api("/api/admin/ai/models/refresh", { method: "POST", body: "{}" });
+        await loadAIControlCenter();
+      } catch (error) {
+        showError(error.message);
+        refreshModels.disabled = false;
+      }
+    });
+    modelSection.append(refreshModels);
+    if (modelData.models.length) {
+      const models = make("ul", "platform-list");
+      modelData.models.forEach(model => {
+        const row = make("li", "platform-list-item");
+        const details = make("div");
+        details.append(
+          make("strong", "", `${model.providerId} · ${model.name}`),
+          make("small", "", `ID: ${model.id} · Free verification: ${model.freeStatus} · ${model.enabled ? "enabled" : "disabled"}`)
+        );
+        const actions = make("div", "platform-actions");
+        const verify = make("button", "platform-button secondary", model.freeStatus === "verified_free" ? "Revoke free verification" : "Verify free tier");
+        verify.type = "button";
+        verify.addEventListener("click", async () => {
+          const verified = model.freeStatus !== "verified_free";
+          const prompt = verified
+            ? `Confirm that ${model.id} currently qualifies for the provider's free tier. The model will remain disabled until separately enabled.`
+            : `Revoke free-tier verification for ${model.id}? The model will be disabled.`;
+          if (!window.confirm(prompt)) return;
+          verify.disabled = true;
+          try {
+            await api(`/api/admin/ai/models/${encodeURIComponent(model.id)}/verification`, {
+              method: "POST",
+              body: JSON.stringify({ verified, confirmation: true })
+            });
+            showSuccess(verified ? "Model verified and kept disabled." : "Model verification revoked and model disabled.");
+            await loadAIControlCenter();
+          } catch (error) {
+            showError(error.message);
+            verify.disabled = false;
+          }
+        });
+        actions.append(verify);
+        if (model.freeStatus === "verified_free") {
+          const toggle = make("button", "platform-button secondary", model.enabled ? "Disable model" : "Enable model");
+          toggle.type = "button";
+          toggle.addEventListener("click", async () => {
+            toggle.disabled = true;
+            try {
+              await api(`/api/admin/ai/models/${encodeURIComponent(model.id)}/${model.enabled ? "disable" : "enable"}`, {
+                method: "POST",
+                body: "{}"
+              });
+              await loadAIControlCenter();
+            } catch (error) {
+              showError(error.message);
+              toggle.disabled = false;
+            }
+          });
+          actions.append(toggle);
+        }
+        row.append(details, actions);
+        models.append(row);
+      });
+      modelSection.append(models);
+    } else {
+      modelSection.append(make("p", "platform-empty", "No model catalogue entries. Refresh the catalogue before verifying a provider model."));
+    }
+    section.append(modelSection);
+    const limits = make("form", "platform-form");
+    limits.append(make("h3", "", "Daily free-request limits"));
+    limits.append(make("p", "", "Set a per-provider daily cap. Zero pauses requests; limits are enforced before sending requests."));
+    const fields = make("div", "platform-grid");
+    providerData.providers.forEach(provider => {
+      const label = make("label", "platform-field");
+      label.append(make("span", "", provider.name));
+      const input = make("input", "platform-input");
+      input.type = "number";
+      input.min = "0";
+      input.max = "100000";
+      input.step = "1";
+      input.required = true;
+      input.value = String(settingsData.settings.dailyRequestLimits[provider.id] || 0);
+      input.dataset.providerLimit = provider.id;
+      label.append(input);
+      fields.append(label);
+    });
+    limits.append(fields);
+    const saveLimits = make("button", "platform-button secondary", "Save request limits");
+    saveLimits.type = "submit";
+    limits.append(saveLimits);
+    limits.addEventListener("submit", async event => {
+      event.preventDefault();
+      const dailyRequestLimits = {};
+      limits.querySelectorAll("[data-provider-limit]").forEach(input => {
+        dailyRequestLimits[input.dataset.providerLimit] = Number(input.value);
+      });
+      try {
+        await api("/api/admin/ai/settings", {
+          method: "PUT",
+          body: JSON.stringify({ freeTierOnly: true, dailyRequestLimits })
+        });
+        showSuccess("Daily request limits saved.");
+        await loadAIControlCenter();
+      } catch (error) {
+        showError(error.message);
+      }
+    });
+    section.append(limits);
     if (usageData.usage.length) {
       const total = usageData.usage.reduce((sum, row) => sum + Number(row.requests || 0), 0);
       section.append(make("p", "", `Tracked AI requests: ${total}`));

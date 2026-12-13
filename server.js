@@ -3382,10 +3382,10 @@ app.post("/api/admin/ai/providers/test", requireLogin, requireAdmin, requireCsrf
   try {
     const result = await aiOrchestrator.testProvider(providerId);
     await dbRun(`INSERT INTO ai_health (provider_id, status, latency_ms, last_check_at, last_error)
-      VALUES (?, 'healthy', 0, CURRENT_TIMESTAMP, NULL)
-      ON CONFLICT (provider_id) DO UPDATE SET status = 'healthy', latency_ms = 0,
+      VALUES (?, 'healthy', ?, CURRENT_TIMESTAMP, NULL)
+      ON CONFLICT (provider_id) DO UPDATE SET status = 'healthy', latency_ms = excluded.latency_ms,
       last_check_at = excluded.last_check_at, last_error = NULL`,
-    [providerId]);
+    [providerId, result.responseTimeMs]);
     res.json(result);
   } catch (error) {
     await dbRun(`INSERT INTO ai_health (provider_id, status, latency_ms, last_check_at, last_error)
@@ -3416,6 +3416,18 @@ app.get("/api/admin/ai/models", requireLogin, requireAdmin, async (req, res) => 
 
 app.post("/api/admin/ai/models/refresh", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
   res.json({ models: await aiOrchestrator.refreshModels() });
+});
+
+app.post("/api/admin/ai/models/:id/verification", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
+  const { verified, confirmation } = req.body || {};
+  if (typeof verified !== "boolean" || confirmation !== true) {
+    return res.status(400).json({ error: "Confirm the model's current free-tier terms before changing its verification." });
+  }
+  await aiOrchestrator.setModelFreeVerified(req.params.id, verified);
+  await dbRun(`INSERT INTO ai_audit_logs (id, actor_user_id, action, detail, created_at)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+  [crypto.randomUUID(), req.session.userId, verified ? "ai.model.free_verified" : "ai.model.free_unverified", req.params.id]);
+  res.json({ modelId: req.params.id, freeStatus: verified ? "verified_free" : "unverified", enabled: false });
 });
 
 app.post("/api/admin/ai/models/:id/enable", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
@@ -3458,7 +3470,8 @@ app.get("/api/admin/ai/settings", requireLogin, requireAdmin, async (req, res) =
 
 app.put("/api/admin/ai/settings", requireLogin, requireAdmin, requireCsrf, async (req, res) => {
   await aiOrchestrator.saveSettings({
-    freeOnly: req.body?.freeTierOnly
+    freeOnly: req.body?.freeTierOnly,
+    dailyRequestLimits: req.body?.dailyRequestLimits
   });
   res.json({ settings: await aiOrchestrator.getSettings() });
 });

@@ -232,7 +232,7 @@ const postgresSchema = [
     task_type TEXT NOT NULL DEFAULT 'general',
     provider_id TEXT,
     model_id TEXT,
-    status TEXT NOT NOT NULL DEFAULT 'queued',
+    status TEXT NOT NULL DEFAULT 'queued',
     error_category TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     finished_at TIMESTAMPTZ
