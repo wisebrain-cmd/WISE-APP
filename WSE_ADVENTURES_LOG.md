@@ -1085,3 +1085,43 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Run `npm run check`, `npm test`, and `npm run smoke` from the feature branch.
 - Add focused chat checks for authenticated access, two-account messaging, AI responses, history persistence, CSRF rejection, unauthorized access, and invalid inputs.
 - Recheck mergeability and CI after validation and branch cleanup.
+
+
+## 2026-12-15 Monitoring Run 11
+
+### Findings
+
+- Direct GitHub verification confirms PR #11, "Add live WSE Adventures chat system", remains open, unmerged, and reported as not mergeable.
+- PR #11 still targets `main` from `feature/chat-system-live` at head `c17ab702b452cb5166ba1ffe07ee32036f8ecdf3`. The repository is public, and the PR remains a large cumulative change with 55 commits and 37 changed files.
+- A fresh comparison shows `feature/chat-system-live` is 55 commits ahead and 37 commits behind `main`. The branch remains materially diverged and needs controlled rebasing or conflict resolution.
+- The feature branch defines `npm run check`, `npm test`, and `npm run smoke`. No connected runnable worktree was exposed, so these commands were not executed.
+- The current smoke test coverage remains incomplete for two-account messaging, AI response handling, AI history persistence after refresh or polling, chat-specific CSRF rejection, unauthorized chat access, and invalid recipient or message input.
+- No new secret exposure or safe application-source fix was verified from the accessible GitHub state during this run. The inspected environment template keeps provider keys blank and documents server-only use.
+- No runnable local worktree was exposed, so runtime, browser, dependency, Docker, and VS Code checks were not performed.
+
+### Changes made
+
+- Appended this monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source, merge, rebase, or destructive change was made.
+
+### Tests and checks
+
+- Re-fetched repository metadata and PR #11.
+- Compared `main` with `feature/chat-system-live` and verified the current ahead/behind divergence.
+- Reviewed the feature-branch `package.json` and the persistent monitoring log.
+- Did not run `npm run check`, `npm test`, `npm run smoke`, browser tests, Docker tests, or VS Code runtime checks. No runtime pass is claimed.
+
+### Unresolved issues
+
+- PR #11 still needs controlled rebasing or conflict resolution against current `main`.
+- Feature-branch runtime validation remains outstanding.
+- Focused chat smoke coverage remains incomplete.
+- Dependent PR integration order remains unresolved.
+- The connected environment exposes repository content and metadata but not a runnable local checkout.
+
+### Recommended next steps
+
+- Rebase or merge current `main` into `feature/chat-system-live` in a controlled worktree.
+- Run `npm run check`, `npm test`, and `npm run smoke` from the rebased feature branch.
+- Add focused chat checks for authenticated access, two-account messaging, AI responses, history persistence, CSRF rejection, unauthorized access, and invalid inputs.
+- Recheck mergeability and CI before considering merge.
