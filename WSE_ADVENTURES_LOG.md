@@ -1125,3 +1125,38 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Run `npm run check`, `npm test`, and `npm run smoke` from the rebased feature branch.
 - Add focused chat checks for authenticated access, two-account messaging, AI responses, history persistence, CSRF rejection, unauthorized access, and invalid inputs.
 - Recheck mergeability and CI before considering merge.
+
+
+## 2026-12-16 Monitoring Run 11
+
+### Findings
+- Rechecked the live GitHub repository and open pull requests. PR #11, “Add live WSE Adventures chat system”, remains open; its PR body still states local validation is outstanding.
+- A fresh comparison reports `feature/chat-system-live` is 55 commits ahead and 39 commits behind `main`. This is more divergence than the previous entry and confirms integration remains blocked on branch reconciliation.
+- The feature branch head remains `c17ab702b452cb5166ba1ffe07ee32036f8ecdf3`. Its combined commit status contains no status entries, so there is no CI pass evidence.
+- The feature branch `package.json` defines `check`, `test`, and `smoke`. The current smoke test covers account, settings, sessions, locations, and agent workflows, but its inspected route list and assertions do not exercise the chat page or chat APIs. The previously identified chat regression coverage gap remains.
+- The feature branch `.gitignore` currently excludes `.env`, runtime `data/`, and generated `.settings-smoke-data-*/` directories. No new conflict markers were seen in that file.
+- Open PRs #5, #6, #7, #8, and #9 remain in the integration stack. Their targets are not all `main`, so the dependency order still needs deliberate resolution.
+- No runnable local worktree was available through the connected tools. No Node tests, browser checks, Docker checks, or VS Code checks were run. No application-source fix is claimed.
+
+### Changes made
+- Appended this monitoring entry to the persistent project log on `main`.
+- No application source, feature branch, merge, rebase, or destructive change was made.
+
+### Tests and checks
+- Queried open repository pull requests.
+- Compared `main` with `feature/chat-system-live` and recorded the current ahead/behind counts.
+- Fetched the feature branch `package.json`, `smoke-test.js`, and `.gitignore` for static inspection.
+- Checked combined status for the PR head; no status entries were returned.
+- Did not run `npm run check`, `npm test`, `npm run smoke`, browser, Docker, or local VS Code tests.
+
+### Unresolved issues
+- PR #11 remains significantly diverged from `main` and needs controlled conflict resolution.
+- Chat-specific automated coverage remains missing from the inspected smoke test.
+- Runtime and browser validation remain outstanding.
+- Integration order for PRs #5, #6, #7, #8, #9, and #11 remains unresolved.
+
+### Recommended next steps
+- Create or use a clean, controlled worktree to reconcile `feature/chat-system-live` with current `main`; do not force-update the existing branch without reviewing its full history.
+- Add smoke coverage for authenticated chat access, two-account messaging, AI replies and persisted history, CSRF rejection, invalid input, and unauthorized access.
+- Run `npm run check`, `npm test`, and `npm run smoke` on the reconciled branch, then perform browser checks.
+- Establish and document the dependency order for the open PR stack before merging.
