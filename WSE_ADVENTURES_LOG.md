@@ -1160,3 +1160,43 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Add smoke coverage for authenticated chat access, two-account messaging, AI replies and persisted history, CSRF rejection, invalid input, and unauthorized access.
 - Run `npm run check`, `npm test`, and `npm run smoke` on the reconciled branch, then perform browser checks.
 - Establish and document the dependency order for the open PR stack before merging.
+
+
+## 2026-12-17 Monitoring Run 12
+
+### Findings
+- Fresh GitHub search shows PR #11 remains open and unmerged. A direct PR fetch reports `mergeable: false`; its base is `main`, and the head branch is `feature/chat-system-live`. The head SHA remains `c17ab702b452cb5166ba1ffe07ee32036f8ecdf3`, with 55 commits and 37 changed files.
+- A fresh comparison reports the chat branch is 55 commits ahead and 40 commits behind `main`. It is diverged and requires deliberate reconciliation. No rebase or force update was attempted.
+- The feature branch package.json defines `check`, `test`, and `smoke`. In contrast, current `main/package.json` defines only `start`, `check`, and `smoke`. This is a real branch-level script mismatch, not evidence that the chat branch lacks tests.
+- The inspected feature-branch smoke test contains no chat page or chat API assertions. It does cover many other flows, including account settings, sessions, locations, and agents. Chat-specific integration coverage remains a gap.
+- Static inspection of feature-branch `chat.js` confirms message content is escaped before HTML insertion and state-changing chat requests send the CSRF token. This is a limited source review, not a runtime security test.
+- The feature branch `.gitignore` excludes environment files, runtime `data/`, and generated `.settings-smoke-data-*/` directories. No conflict markers were present in the inspected file.
+- The accessible connected environment exposes GitHub repository content and metadata but no runnable local worktree. Node, browser, Docker, and VS Code runtime checks were not possible.
+- The open dependency stack remains unresolved: PRs #5, #6, #7, #8, and #9 are still open. Their base branches differ, so integration order needs explicit planning.
+
+### Changes made
+- Appended this monitoring entry to the persistent project log on `main`.
+- No application source, PR branch, merge, rebase, or destructive change was made. The chat branch's substantial divergence makes an automated branch rewrite unsafe without a full local review.
+
+### Tests and checks
+- Queried current open pull requests in the repository.
+- Fetched PR #11 metadata and verified its open, unmerged, non-mergeable state and head SHA.
+- Compared `main` with `feature/chat-system-live`; verified 55 commits ahead and 40 behind.
+- Fetched and inspected current `main/package.json` and feature-branch `package.json`.
+- Fetched and inspected feature-branch `smoke-test.js`, `chat.js`, the start of `server.js`, and `.gitignore`.
+- Confirmed the inspected smoke test has no chat route/API assertions.
+- Did not run `npm run check`, `npm test`, `npm run smoke`, browser tests, Docker tests, or VS Code runtime checks. No runtime pass is claimed.
+
+### Unresolved issues
+- PR #11 remains non-mergeable and 40 commits behind `main`.
+- Chat-specific automated coverage remains absent from the inspected smoke test.
+- Local runtime and browser validation remain outstanding.
+- The dependent PR integration order remains unresolved.
+- The scripts available on `main` and the chat branch differ.
+
+### Recommended next steps
+- Reconcile the dependent PR stack in a controlled worktree before attempting PR #11 integration.
+- Add chat smoke tests for authenticated and anonymous access, two-account messaging, AI replies and persisted history, CSRF rejection, invalid inputs, and unauthorized access.
+- Run the feature-branch `npm run check`, `npm test`, and `npm run smoke` in the actual project worktree, then run browser regression checks.
+- Decide whether `main` should gain the feature branch's unit-test script after the relevant test files are integrated.
+- Recheck PR mergeability and CI after reconciliation and validation.
