@@ -1200,3 +1200,40 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Run the feature-branch `npm run check`, `npm test`, and `npm run smoke` in the actual project worktree, then run browser regression checks.
 - Decide whether `main` should gain the feature branch's unit-test script after the relevant test files are integrated.
 - Recheck PR mergeability and CI after reconciliation and validation.
+
+
+## 2026-12-18 Monitoring Run 13
+
+### Findings
+- Fresh repository search confirms PR #11 remains open and unmerged. Its head branch is `feature/chat-system-live`; the PR description still requests local validation.
+- A fresh comparison reports `feature/chat-system-live` is 55 commits ahead and 41 commits behind `main`. The branches are diverged. No rebase, force update, or merge was attempted.
+- Current `main/package.json` defines `start`, `check`, and `smoke`, but no `test` script. The chat feature branch has a different package configuration, so validation instructions must be checked against the branch being tested.
+- PR #11's changed-file list currently contains 37 paths. The inspected feature-branch `.gitignore` excludes `.env`, runtime `data/`, and generated `.settings-smoke-data-*/` directories. No conflict markers were present in that file.
+- Static inspection of `chat.js` shows message text is escaped before HTML insertion and the two chat POST requests attach the CSRF token. This does not replace runtime security testing.
+- The inspected `smoke-test.js` still has no chat-specific assertions. Two-account messaging, AI reply persistence, unauthorized access, CSRF rejection, and invalid chat input remain untested by that script.
+- PRs #5, #6, #7, #8, and #9 remain open. Their differing base branches mean the integration sequence is still unresolved.
+- The connected environment provided GitHub repository access but no runnable local VS Code worktree. Runtime and browser behavior remain unverified.
+
+### Changes made
+- Appended this monitoring entry to the persistent project log on `main`.
+- No application source, PR branch, merge, rebase, or destructive change was made. Rewriting a branch 41 commits behind `main` without a clean local worktree and conflict review would be unsafe.
+
+### Tests and checks
+- Queried current open pull requests.
+- Compared `main` with `feature/chat-system-live`; verified 55 commits ahead and 41 behind.
+- Fetched and inspected current `main/package.json`.
+- Inspected PR #11 changed filenames, feature-branch `.gitignore`, `chat.js`, and relevant `smoke-test.js` content.
+- Did not run `npm run check`, `npm test`, `npm run smoke`, browser tests, Docker tests, or VS Code runtime checks. No runtime pass is claimed.
+
+### Unresolved issues
+- PR #11 remains substantially diverged from `main`.
+- Chat-specific automated regression coverage remains absent from the inspected smoke test.
+- Runtime and browser validation remain outstanding.
+- The integration order for the open dependent PRs remains unresolved.
+- The available npm scripts differ between `main` and the chat feature branch.
+
+### Recommended next steps
+- Reconcile the dependent PR stack in a controlled local worktree and review conflicts before updating the feature branch.
+- Add chat smoke tests for anonymous and authenticated access, two-account messaging, AI replies and persisted history, CSRF rejection, unauthorized access, and invalid inputs.
+- Run the commands actually defined by the checked-out branch, then run browser regression tests.
+- Recheck PR mergeability and CI after branch reconciliation.
