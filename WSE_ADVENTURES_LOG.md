@@ -1237,3 +1237,45 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Add chat smoke tests for anonymous and authenticated access, two-account messaging, AI replies and persisted history, CSRF rejection, unauthorized access, and invalid inputs.
 - Run the commands actually defined by the checked-out branch, then run browser regression tests.
 - Recheck PR mergeability and CI after branch reconciliation.
+
+## 2026-12-19 Monitoring Run 11
+
+### Findings
+- Rechecked the current repository, open pull requests, main package configuration, and PR #11 feature branch.
+- PR #11, “Add live WSE Adventures chat system”, remains open. Its head is c17ab702b452cb5166ba1ffe07ee32036f8ecdf3 and its base is main.
+- A fresh comparison reports feature/chat-system-live is 55 commits ahead and 42 commits behind main. GitHub reports the comparison status as diverged. This is a verified increase in behind-count from the prior monitoring entry. Do not merge or force-update this branch without a controlled reconciliation and fresh review.
+- Current main/package.json defines start, check, and smoke. It does not define npm test. The PR branch's description still requests npm test, so that command is not available on main; verify scripts on the checked-out branch before running it.
+- The PR branch .gitignore now contains data/ and .settings-smoke-data-*/ rules. The current fetched .gitignore has no conflict markers. This does not prove all historical generated artifacts were removed from Git history or that every generated file is untracked.
+- Static inspection of PR-head chat.js confirms message bodies and names are HTML-escaped before insertion into innerHTML. State-changing chat calls include the CSRF header. However, the chat client clears the composer before the request succeeds. If sending fails, the user's unsent text is lost. This is a concrete usability defect, but changing the feature branch is not safe while it is 42 commits behind main and no runnable worktree is exposed.
+- The feature smoke test contains broad coverage for authentication, settings, maps, sessions, and agent endpoints, but the inspected section does not include focused chat-flow tests. Two-account messaging, AI reply/history persistence, chat CSRF rejection, unauthorized access, and invalid chat inputs remain validation gaps.
+- No GitHub Actions workflow runs were returned for the PR head SHA under the pull_request event. This means no matching run was found, not that CI passed.
+- Open PRs #5, #6, #7, #8, #9, and #11 remain open in the latest repository search. Their dependency order still needs deliberate integration planning.
+- No connected local VS Code worktree or runtime was available through the accessible environment. No Node, browser, Docker, or local test execution is claimed.
+
+### Changes made
+- Appended this monitoring entry to the persistent project log on main.
+- No application source, feature branch, PR metadata, or deployment was changed. No rebase, merge, or force push was attempted.
+
+### Tests and checks
+- Searched current open PRs in wisebrain-cmd/WISE-APP.
+- Compared main with feature/chat-system-live. Result: diverged, 55 ahead, 42 behind.
+- Fetched and inspected main/package.json, PR-head chat.js, .gitignore, server.js, and smoke-test.js.
+- Queried GitHub Actions runs for PR head c17ab702b452cb5166ba1ffe07ee32036f8ecdf3 with event pull_request. No matching runs were returned.
+- Re-fetched the monitoring log before updating it to preserve prior entries.
+- No local npm or browser test was run.
+
+### Unresolved issues
+- Reconcile the chat branch with current main in a controlled local worktree.
+- Preserve composer text when sending fails.
+- Add focused chat integration coverage for two-account messaging, AI response and persistence, CSRF, authorization, and invalid input.
+- Establish and document the correct test scripts for each branch.
+- Confirm generated smoke-test data is absent from tracked files, not only ignored going forward.
+- Determine and document a safe dependency order for PRs #5, #6, #7, #8, #9, and #11.
+- Run syntax, unit, smoke, and browser tests in a runnable environment.
+
+### Recommended next steps
+- In a clean worktree, fetch latest main and feature/chat-system-live, preserve the current feature head, and reconcile the 42-commit divergence without force-pushing over unknown work.
+- Fix the chat composer failure behavior and add chat regression tests on an isolated branch.
+- Run only scripts present in that branch's package.json, then attach CI results to the PR.
+- Review generated files and secrets with tracked-file checks before merge.
+- Recheck PR mergeability after conflict resolution and full validation.
