@@ -1279,3 +1279,46 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Run only scripts present in that branch's package.json, then attach CI results to the PR.
 - Review generated files and secrets with tracked-file checks before merge.
 - Recheck PR mergeability after conflict resolution and full validation.
+
+
+## 2026-12-20 Monitoring Run 11
+
+### Findings
+- Fresh GitHub repository inspection confirms the default branch is `main` and the repository remains public.
+- PR #11 remains open and unmerged. A fresh compare reports `feature/chat-system-live` is 55 commits ahead and 43 commits behind `main`, status `diverged`. No merge, rebase, or force update was attempted.
+- Open PRs #5, #6, #7, #8, #9, and #11 remain in the current open-PR search. Their different target branches still require an explicit integration order.
+- The chat branch package.json defines `check`, `test`, and `smoke`. Current `main/package.json` defines `start`, `check`, and `smoke`, but no `test` script. Run commands only when defined by the checked-out branch.
+- The chat smoke test includes broad account, settings, location, and agent checks, but the inspected portion does not provide focused chat-flow regression coverage.
+- Static inspection found a confirmed composer usability issue: the chat form cleared the message before awaiting the send request and did not restore it after a failed request.
+- Static inspection confirms chat message text and displayed names are escaped before HTML insertion, and state-changing chat requests include the CSRF header. These are source-level observations, not runtime security verification.
+- GitHub Actions returned no workflow runs for the inspected PR head SHA under the `pull_request` event. No CI pass is established.
+- No runnable local VS Code worktree was exposed through the connected environment. Node, browser, Docker, and local runtime tests were not run.
+
+### Changes made
+- Fixed the chat composer failure path on `feature/chat-system-live`. If sending fails, the original draft is restored when the user has not already typed a replacement.
+- Source commit: `cc4be125eb608b3ee943324374f1693adee7a247`.
+- Re-fetched `chat.js` from the feature branch and verified the restoration logic is present.
+- Appended this monitoring entry to the project log on `main`.
+- No merge, rebase, force push, or deployment was performed.
+
+### Tests and checks
+- Queried current open pull requests.
+- Compared `main` with `feature/chat-system-live`: 55 ahead, 43 behind, diverged.
+- Fetched and inspected repository metadata, both branch package manifests, feature-branch `chat.js`, `smoke-test.js`, and `.gitignore`.
+- Queried GitHub Actions runs for PR head `c17ab702b452cb5166ba1ffe07ee32036f8ecdf3` with event `pull_request`; no runs were returned.
+- Verified the source edit by fetching `chat.js` after the update.
+- Did not run Node tests, browser tests, Docker checks, or VS Code runtime checks.
+
+### Unresolved issues
+- PR #11 remains substantially diverged from `main`.
+- Chat-specific tests for two-account messaging, AI response/history persistence, CSRF rejection, unauthorized access, and invalid inputs remain needed.
+- The composer fix has source-level verification only and still needs browser regression testing.
+- The integration order for PRs #5, #6, #7, #8, #9, and #11 remains unresolved.
+- No local worktree was available for runtime validation.
+
+### Recommended next steps
+- Review the updated chat branch in a clean worktree and reconcile its 43-commit divergence without overwriting unknown work.
+- Add focused chat regression tests and run the branch's `npm run check`, `npm test`, and `npm run smoke`.
+- Browser-test failed sends to confirm the draft returns and typed replacement text is not overwritten.
+- Define and document the dependency order for the open PR stack.
+- Recheck mergeability and CI after reconciliation and validation.
