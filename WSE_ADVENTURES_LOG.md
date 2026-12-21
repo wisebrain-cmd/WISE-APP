@@ -1322,3 +1322,44 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Browser-test failed sends to confirm the draft returns and typed replacement text is not overwritten.
 - Define and document the dependency order for the open PR stack.
 - Recheck mergeability and CI after reconciliation and validation.
+
+
+## 2026-12-21 Monitoring Run 11
+
+### Findings
+- Fresh GitHub metadata confirms PR #11 remains open and unmerged. Its current head is `cc4be125eb608b3ee943324374f1693adee7a247`; base is `main`; GitHub reports `mergeable: false`.
+- A fresh compare of `main...feature/chat-system-live` reports status `diverged`, 56 commits ahead and 44 behind. This is newer than the previous log entry's 55 ahead / 43 behind count. Do not rewrite, merge, or force-update the branch without controlled reconciliation.
+- The composer recovery change from the prior run is present in the fetched feature-branch `chat.js`: on send failure it restores the original text only when the input is still empty. This is source inspection only; browser behavior remains untested.
+- The fetched feature-branch `smoke-test.js` contains 387 lines and no chat-related assertions or route references. Focused chat regression coverage remains absent from this smoke test.
+- Current `main/package.json` defines `start`, `check`, and `smoke`; it has no `test` script. The feature branch package defines `check`, `test`, and `smoke`. Run commands only from the intended branch and its own manifest.
+- GitHub Actions returned no workflow runs for the current PR head under the `pull_request` event, and the commit combined-status endpoint returned no statuses. No CI pass is established.
+- The repository's current open-PR query returned PR #11. Previously mentioned PRs #5 through #9 were not present in this fresh open-PR response, so their current state should not be repeated as open without a new check.
+- The connected environment exposes GitHub content and metadata but no runnable local VS Code worktree. No Node, browser, Docker, or deployment test was performed.
+
+### Changes made
+- Re-fetched the existing `chat.js` and verified the prior composer recovery change remains on the PR head.
+- Appended this monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source changes, PR metadata changes, merge, rebase, force push, or deployment were made.
+
+### Tests and checks
+- Fetched PR #11 metadata and verified state, base, head SHA, and mergeability.
+- Compared `main` with `feature/chat-system-live`; verified 56 ahead, 44 behind, diverged.
+- Fetched both branch package manifests and compared available npm scripts.
+- Fetched PR-head `chat.js` and `smoke-test.js`; confirmed the composer recovery source and absence of chat references in the smoke test.
+- Queried workflow runs and combined commit statuses for the current PR head; both returned no entries.
+- Fetched the existing project log before appending, preserving its previous contents.
+- No local test commands were executed.
+
+### Unresolved issues
+- PR #11 remains non-mergeable and significantly diverged.
+- Chat flows lack focused automated smoke coverage.
+- The composer recovery change needs browser regression testing, including the case where the user types a replacement draft before the failed request returns.
+- No CI run or commit status is reported for the current PR head.
+- Local runtime, browser, Docker, and deployment checks remain unavailable.
+
+### Recommended next steps
+- Use a clean local worktree to reconcile the 44-commit divergence without overwriting unknown work; inspect conflicts before updating the PR branch.
+- Add chat checks for signed-out access, authenticated access, two-account messaging, AI replies and persisted history, CSRF rejection, invalid inputs, and unauthorized conversation access.
+- Browser-test composer restoration and ensure it never overwrites newer text.
+- Run the scripts defined by the feature branch package manifest, then attach CI results to PR #11.
+- Recheck PR mergeability and current open-PR dependencies after validation.
