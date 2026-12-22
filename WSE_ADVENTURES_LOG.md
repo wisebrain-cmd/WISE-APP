@@ -1363,3 +1363,37 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Browser-test composer restoration and ensure it never overwrites newer text.
 - Run the scripts defined by the feature branch package manifest, then attach CI results to PR #11.
 - Recheck PR mergeability and current open-PR dependencies after validation.
+
+
+## 2026-12-22 Monitoring Run 12
+
+### Findings
+- Fresh GitHub comparison reports `main...feature/chat-system-live` as diverged: 56 commits ahead and 45 behind. The branch remains unsuitable for an automatic merge or ref update without a controlled reconciliation.
+- Feature-branch `chat.js` contains the composer recovery behavior: it restores the submitted draft after a failed send only if the user has not entered replacement text. This is source inspection, not browser verification.
+- Feature-branch `smoke-test.js` has no chat route or message assertions. The chat UI, two-account messaging, AI replies/history, authorization, CSRF rejection, and invalid chat inputs therefore lack coverage in this smoke test.
+- The feature branch package manifest defines `check`, `test`, and `smoke`. Current `main/package.json` defines `start`, `check`, and `smoke`, but no `test` script. Commands must be run from the intended branch.
+- The feature workflow is configured to run on pushes and pull requests targeting `main` or `master`, installs dependencies, runs syntax checks and tests, starts the server, and runs smoke tests. Configuration presence does not establish a successful workflow run.
+- The fetched `.env.example` contains placeholders and blank provider/GitHub token values. No live secret was exposed in that file.
+- GitHub content and comparison access were available, but no runnable local VS Code worktree was exposed. No Node, browser, Docker, or deployment test was performed.
+
+### Changes made
+- Appended this monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source, PR metadata, branch ref, merge, rebase, force push, or deployment was changed.
+
+### Tests and checks
+- Compared `main` with `feature/chat-system-live`; verified 56 commits ahead, 45 behind, status diverged.
+- Fetched and inspected both branch package manifests, feature-branch `chat.js`, `smoke-test.js`, `.github/workflows/smoke.yml`, and `.env.example`.
+- Confirmed composer restoration logic is present in source and the smoke test has no chat-related assertions.
+- No local test commands or browser checks were executed.
+
+### Unresolved issues
+- The chat feature branch remains 45 commits behind `main` and 56 commits ahead.
+- Chat functionality has no focused smoke-test coverage.
+- Composer recovery still needs browser testing, including ensuring newer draft text is never overwritten.
+- No local runtime, browser, Docker, or deployment validation was possible.
+
+### Recommended next steps
+- Reconcile the feature branch in a clean worktree, preserving both sides' changes and reviewing conflicts before updating the remote branch.
+- Add focused chat tests for signed-out access, two-account messaging, AI responses and history persistence, CSRF rejection, unauthorized access, and invalid input.
+- Browser-test failed-send draft recovery and polling/refresh behavior.
+- Run `npm run check`, `npm test`, and `npm run smoke` from the feature branch, then inspect the resulting CI run.
