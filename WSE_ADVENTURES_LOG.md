@@ -1397,3 +1397,42 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Add focused chat tests for signed-out access, two-account messaging, AI responses and history persistence, CSRF rejection, unauthorized access, and invalid input.
 - Browser-test failed-send draft recovery and polling/refresh behavior.
 - Run `npm run check`, `npm test`, and `npm run smoke` from the feature branch, then inspect the resulting CI run.
+
+
+## 2026-12-23 Monitoring Run 13
+
+### Findings
+- Fresh GitHub compare reports `main...feature/chat-system-live` as diverged: 56 commits ahead and 46 behind. The merge base is `b0170d01910e5fd0574a905232783e63ed85bb00`; current main head is `6ca66c7c0fc05652237848114ee0d3c5baf12e3a`. No branch rewrite or merge was attempted.
+- Fresh open-PR search returns PR #11 and PRs #5, #6, #7, #8, and #9. PR #11 remains open, targets main, and its description still requests local validation. The dependent PRs target intermediate feature branches, so integration order remains important.
+- Feature-branch `chat.js` still restores the submitted draft after a failed send only when the input remains empty. This is source inspection, not browser verification.
+- Feature-branch `smoke-test.js` has no chat route or chat-message assertions. The configured `npm test` runs only `agent-team.test.js` and `map-location-service.test.js`; it does not exercise chat behavior.
+- The feature workflow runs syntax checks, those two unit-test files, starts the server, and runs the smoke test. GitHub returned no pull-request workflow runs for the inspected head commit `cc4be125eb608b3ee943324374f1693adee7a247`. No CI pass is established.
+- The feature-branch `package.json` defines `check`, `test`, and `smoke`. Current main's package manifest defines `start`, `check`, and `smoke`, with no `test` script.
+- Current open PR search confirms #5, #6, #7, #8, #9, and #11 are open. This corrects the prior run's statement that only PR #11 appeared in the fresh response.
+- The accessible environment provides GitHub repository content and metadata, but no runnable local VS Code worktree. No Node, browser, Docker, or deployment tests were performed.
+
+### Changes made
+- Appended this monitoring entry to the existing `WSE_ADVENTURES_LOG.md` on main.
+- No application source, PR metadata, branch ref, merge, rebase, force push, or deployment was changed.
+
+### Tests and checks
+- Searched current public web information for the repository; general search results did not provide authoritative project state, so connected GitHub data was used for repository verification.
+- Compared main with `feature/chat-system-live`; verified 56 ahead, 46 behind, status diverged.
+- Queried current open pull requests and verified PR #11 and dependent PRs #5 through #9 remain open.
+- Fetched and inspected main and feature package manifests, feature `chat.js`, `smoke-test.js`, and `.github/workflows/smoke.yml`.
+- Queried pull-request workflow runs for the inspected PR head; no runs were returned.
+- No local test commands were executed.
+
+### Unresolved issues
+- PR #11 remains significantly diverged and should not be merged or force-updated without a clean, controlled reconciliation.
+- Chat-specific automated coverage remains absent for signed-out access, two-account messaging, AI replies and persisted history, CSRF rejection, unauthorized conversation access, invalid inputs, and failed-send draft recovery.
+- The composer fix still needs browser regression testing, including ensuring newer draft text is not overwritten.
+- No CI run is reported for the inspected PR head.
+- Local runtime, browser, Docker, and deployment validation remain outstanding.
+
+### Recommended next steps
+- Reconcile the feature branch in a clean worktree, preserving both sides and reviewing each conflict before updating the remote branch.
+- Add focused chat tests and include them in `npm test` or the smoke suite.
+- Browser-test failed-send recovery, two-account messaging, and AI history across refresh and polling.
+- Run the feature branch's `npm run check`, `npm test`, and `npm run smoke`, then inspect the resulting CI run.
+- Recheck PR mergeability and dependent-branch integration order after validation.
