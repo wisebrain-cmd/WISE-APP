@@ -1436,3 +1436,45 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Browser-test failed-send recovery, two-account messaging, and AI history across refresh and polling.
 - Run the feature branch's `npm run check`, `npm test`, and `npm run smoke`, then inspect the resulting CI run.
 - Recheck PR mergeability and dependent-branch integration order after validation.
+
+
+## 2026-12-24 Monitoring Run 11
+
+### Findings
+- Fresh GitHub PR metadata confirms PR #11 remains open, unmerged, non-draft, and not mergeable. Its head remains `cc4be125eb608b3ee943324374f1693adee7a247`; it targets `main`.
+- Fresh comparison reports `main...feature/chat-system-live` as diverged: 56 commits ahead and 47 behind. Current main comparison base is `fe8e932cc929cf945e5f13aa58b4bd614bbc1ea3`. No merge, rebase, or branch ref update was attempted.
+- Fresh open-PR search returns PRs #5, #6, #7, #8, #9, and #11. PRs #5, #6, #7, #8, and #9 target intermediate feature branches, so their integration order remains unresolved.
+- Feature-branch `chat.js` still restores a failed outgoing message only when the composer remains empty. The behavior is source-inspected but not browser-tested.
+- Feature-branch `smoke-test.js` contains no chat route or message assertions. The feature's `npm test` script runs only `agent-team.test.js` and `map-location-service.test.js`; neither provides chat-flow regression coverage.
+- The workflow file defines pull-request and push triggers for main/master, syntax checks, unit tests, server startup, and smoke tests. However, querying GitHub Actions for PR head `cc4be125eb608b3ee943324374f1693adee7a247` with event `pull_request` returned no workflow runs. No CI pass is established.
+- Current `main/package.json` defines `start`, `check`, and `smoke`; it has no `test` script. The feature branch defines `start`, `check`, `smoke`, and `test`.
+- Feature-branch `.gitignore` now includes `.settings-smoke-data-*/` and `data/`, and contains no visible conflict markers. This does not by itself prove historical generated artifacts are absent from the full tracked tree.
+- GitHub repository content and metadata are accessible, but no runnable local VS Code worktree was exposed. No Node, browser, Docker, or deployment tests were run.
+
+### Changes made
+- Appended this monitoring entry to the persistent project log on `main`.
+- No application source, PR metadata, feature branch, merge, rebase, force push, or deployment was changed.
+
+### Tests and checks
+- Searched current public web information for the repository; search results did not provide authoritative project-state data, so connected GitHub repository data was used.
+- Queried current open PRs and fetched PR #11 metadata.
+- Compared `main` with `feature/chat-system-live`; verified 56 ahead, 47 behind, status diverged.
+- Fetched and inspected both package manifests, feature-branch `chat.js`, `smoke-test.js`, `.github/workflows/smoke.yml`, and `.gitignore`.
+- Queried GitHub Actions runs for the current PR head under the `pull_request` event; none were returned.
+- Re-fetched the project log before appending to preserve previous entries.
+- No local test commands were executed.
+
+### Unresolved issues
+- PR #11 remains non-mergeable and substantially diverged.
+- Chat-specific automated coverage remains absent for signed-out access, two-account messaging, AI response/history persistence, CSRF rejection, unauthorized conversation access, invalid inputs, and failed-send draft recovery.
+- Composer recovery still needs browser testing, including confirming it does not overwrite newer text.
+- No CI run is reported for the current PR head.
+- Local runtime, browser, Docker, and deployment validation remain outstanding.
+- The dependency order for the open PR stack remains unresolved.
+
+### Recommended next steps
+- Reconcile the chat branch in a clean worktree, preserve both sides' changes, and review conflicts before updating the remote branch.
+- Add focused chat tests to the feature test suite and smoke suite.
+- Browser-test failed-send recovery, two-account messaging, AI replies, and history after refresh/polling.
+- Run the feature branch's `npm run check`, `npm test`, and `npm run smoke`, then inspect the resulting CI run.
+- Document the dependency order for PRs #5, #6, #7, #8, #9, and #11 before merging.
