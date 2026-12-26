@@ -1478,3 +1478,40 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Browser-test failed-send recovery, two-account messaging, AI replies, and history after refresh/polling.
 - Run the feature branch's `npm run check`, `npm test`, and `npm run smoke`, then inspect the resulting CI run.
 - Document the dependency order for PRs #5, #6, #7, #8, #9, and #11 before merging.
+
+
+## 2026-12-26 Monitoring Run 11
+
+### Findings
+- Fresh connected GitHub comparison reports `main...feature/chat-system-live` as diverged: 57 commits ahead and 49 behind. The current main head is `7c0adf25187a1cf240adc6f0b8a30bd0490f2359`; the merge base is `b0170d01910e5fd0574a905232783e63ed85bb00`. No merge, rebase, or branch ref update was attempted.
+- Fresh open-PR search returns PR #11 and PRs #5, #6, #7, #8, and #9. PR #11 was updated 2026-12-25, remains open, and still requests local validation. The other PR descriptions show intermediate branch dependencies, so integration order remains important.
+- Current main `package.json` defines only `start`, `check`, and `smoke`; it has no `test` script. The chat feature branch defines `start`, `check`, `smoke`, and `test`. This is a branch-specific distinction, not a defect in the feature manifest.
+- Feature `chat.js` currently restores the submitted message after a failed send only when the composer is still empty. The code uses escaped user content before inserting it into HTML. Source inspection only, not browser verification.
+- Feature `smoke-test.js` visibly checks the main site, settings, account, map assets, and destination catalog, but the inspected portion does not establish chat-flow coverage. Dedicated chat tests remain absent from the feature's `npm test` script, which runs only `agent-team.test.js` and `map-location-service.test.js`.
+- Feature `.gitignore` currently ignores `.env`, `data/`, and `.settings-smoke-data-*/`; no conflict markers appear in the fetched file.
+- GitHub content and metadata are accessible. No runnable local VS Code worktree was exposed, so no Node, browser, Docker, or deployment tests were performed.
+
+### Changes made
+- Appended this monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source, PR metadata, feature branch, merge, rebase, force push, or deployment was changed.
+
+### Tests and checks
+- Searched current public web information for WSE Adventures. Search results did not provide authoritative project-state information, so connected GitHub data was used for repository facts.
+- Queried current open pull requests and verified PR #11 and PRs #5 through #9 are open.
+- Compared `main` with `feature/chat-system-live`; verified 57 ahead, 49 behind, status diverged.
+- Fetched and inspected main and feature `package.json`, feature `chat.js`, feature `smoke-test.js`, feature `.gitignore`, and the existing monitoring log.
+- No local test commands or browser checks were executed.
+
+### Unresolved issues
+- PR #11 remains substantially diverged from main.
+- Dedicated chat regression tests are missing for signed-out access, two-account messaging, AI reply/history persistence, CSRF rejection, unauthorized conversation access, invalid input, and failed-send draft recovery.
+- Composer recovery and polling behavior need browser verification.
+- The dependency order for PRs #5, #6, #7, #8, #9, and #11 remains unresolved.
+- Local runtime, browser, Docker, and deployment validation remain outstanding.
+
+### Recommended next steps
+- Reconcile the feature branch in a clean worktree, preserve both sides, and inspect conflicts before updating the remote branch.
+- Add chat-specific automated tests to the feature test suite and smoke suite.
+- Browser-test failed-send recovery, two-account messaging, AI replies, and history after refresh/polling.
+- Run the feature branch's `npm run check`, `npm test`, and `npm run smoke` from its own worktree, then inspect CI results.
+- Document the dependency order for the open PR stack before merging.
