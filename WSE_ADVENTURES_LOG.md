@@ -1557,3 +1557,42 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Browser-test failed-send recovery, two-account messaging, AI replies, and history after refresh/polling.
 - Run the feature branch's `npm run check`, `npm test`, and `npm run smoke` from its own worktree, then inspect CI for the exact current PR head.
 - Document the dependency order for the open PR stack before merging.
+
+
+## 2026-12-28 Monitoring Run 11
+
+### Findings
+- Fresh connected GitHub comparison reports `main...feature/chat-system-live` as diverged: 57 commits ahead and 51 behind. Current main head is `60b637cec7185d53af3e2bad4b209129adadc63c`; merge base is `b0170d01910e5fd0574a905232783e63ed85bb00`. No merge, rebase, or branch ref update was attempted.
+- Fresh open-PR search returns PR #11 and PRs #5, #6, #7, #8, and #9. PR #11 remains open. Its description still asks for local validation; its latest update shown by GitHub is 2026-12-25.
+- Direct inspection of current feature-branch `chat.js` confirms the composer is cleared before send completion. On failure, the original message is restored only if the user has not entered replacement text. If the user types a new draft while the request is pending and the request then fails, the original message is not restored. This is a source-confirmed edge case, not browser-tested.
+- The same chat client polls messages every 2.5 seconds with an uncoordinated interval. Requests are not cancelled or scoped to a conversation selection, so a slow response from a previously selected conversation could render after the user switches conversations. This is a potential race condition inferred from the inspected client code; reproduction remains outstanding.
+- Feature `package.json` includes `chat.js` in `npm run check`. Its `npm test` command runs only `agent-team.test.js` and `map-location-service.test.js`; there are no chat-specific tests in that script.
+- No current PR-head workflow result was verified in this run. No runnable local VS Code worktree was exposed, so Node, browser, Docker, and deployment tests were not performed.
+
+### Changes made
+- Appended this monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source, PR metadata, feature branch, merge, rebase, force push, or deployment was changed. The chat edge cases need a focused regression test and controlled fix on the feature branch before modifying behavior remotely.
+
+### Tests and checks
+- Searched current public web information for the repository. Public search did not establish authoritative project state; connected GitHub data was used for repository facts.
+- Queried current open PRs and confirmed PR #11 plus PRs #5 through #9 remain open.
+- Compared `main` with `feature/chat-system-live`; verified 57 ahead, 51 behind, status diverged.
+- Fetched and inspected feature-branch `chat.js` and `package.json`.
+- Re-fetched the existing monitoring log before appending this entry.
+- No local test commands or browser checks were executed.
+
+### Unresolved issues
+- PR #11 remains substantially diverged from main.
+- Chat composer recovery can lose the failed original message if the user types a replacement before the request fails.
+- Polling responses may race with conversation changes and overwrite the currently selected conversation view.
+- Chat-specific automated tests remain absent for message recovery, conversation switching/polling, two-account messaging, AI history, CSRF rejection, and unauthorized conversation access.
+- The integration order for PRs #5, #6, #7, #8, #9, and #11 remains unresolved.
+- Local runtime, browser, Docker, and deployment validation remain outstanding.
+
+### Recommended next steps
+- Reconcile the feature branch in a clean worktree, preserving both sides and reviewing conflicts before updating the remote branch.
+- Add chat tests for failed-send draft preservation and stale polling responses after conversation switching.
+- Fix the composer behavior so the failed original message is preserved without overwriting text typed during the request.
+- Scope or cancel polling requests when the active conversation changes, and ignore stale responses.
+- Run the feature branch's `npm run check`, `npm test`, and `npm run smoke` from its own worktree, then inspect CI for the exact current PR head.
+- Document the dependency order for the open PR stack before merging.
