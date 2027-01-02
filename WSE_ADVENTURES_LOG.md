@@ -1719,3 +1719,46 @@ This file records monitoring checks, fixes, tests, unresolved issues, and recomm
 - Add chat integration/security tests for conversation ownership, CSRF, two-account messaging, and AI history.
 - Run the feature branch's `npm run check`, `npm test`, and `npm run smoke` from its own worktree, then inspect CI for the exact current PR head.
 - Document the dependency order for the feature PR stack before merging.
+
+
+## 2027-01-02 Monitoring Run 11
+
+### Findings
+- Fresh connected GitHub comparison reports `main...feature/chat-system-live` as diverged: 57 commits ahead and 56 behind. Main head is `f67ea4dc4b0673799c02285906fd9b302bbbab27`; merge base is `b0170d01910e5fd0574a905232783e63ed85bb00`. No merge, rebase, or ref update was attempted.
+- Fresh connected GitHub PR search confirms PR #11 and PRs #5, #6, #7, #8, and #9 remain open. PR #11 was last updated 2026-12-25 and its description explicitly says local validation remains to be run. The search response did not provide its current head SHA or mergeability.
+- Current feature-branch `chat.js` is a compact 14-line implementation. Source inspection confirms failed-send recovery only restores the original text when the composer is empty, so a newer draft prevents recovery of the failed message.
+- Source inspection confirms polling runs every 2.5 seconds and each response renders without checking whether the selected conversation changed while the request was in flight. This is a stale-response race risk, not a browser-reproduced failure.
+- Feature `package.json` syntax-checks `chat.js`, but `npm test` only runs `agent-team.test.js` and `map-location-service.test.js`. No chat-specific regression tests are configured.
+- GitHub Actions lookup for the previously recorded PR head `0f9767bb4daed0780f20d547870203c8fa49bd48` returned zero pull_request workflow runs. Because the current PR head SHA was not returned by PR search, this does not establish CI status for the actual current head.
+- Feature `.gitignore` and workflow configuration were fetched for review. No local VS Code worktree or runnable environment was exposed, so no Node, browser, Docker, or deployment tests were run.
+
+### Changes made
+- Appended this dated monitoring entry to `WSE_ADVENTURES_LOG.md` on `main`.
+- No application source, feature branch, PR metadata, merge, rebase, force push, or deployment was changed. Focused chat fixes remain deferred because the only available environment is repository-file access, without a runnable worktree or test execution capability.
+
+### Tests and checks
+- Performed fresh public web searches for the named repository and PR. Search results did not establish authoritative state; connected GitHub data was used for repository facts.
+- Compared `main` with `feature/chat-system-live`: 57 ahead, 56 behind, status diverged.
+- Queried current open PRs and confirmed #11, #7, #9, #8, #6, and #5 are open.
+- Fetched and inspected feature-branch `chat.js`, `package.json`, `.gitignore`, and `.github/workflows/smoke.yml`.
+- Queried workflow runs for the previously recorded PR head SHA; zero runs were returned. Current-head CI remains unverified.
+- Re-fetched the project log before updating it.
+- No local test commands, browser checks, Docker checks, or deployment checks were executed.
+
+### Unresolved issues
+- PR #11 current head SHA, mergeability, review status, and exact-head CI status remain unconfirmed.
+- The feature branch remains substantially diverged from main.
+- Failed-send recovery can lose the original message when a replacement draft is typed before failure.
+- Stale polling responses can overwrite the currently selected conversation.
+- Chat-specific tests are missing for failed-send recovery, stale polling, two-account messaging, AI history persistence, CSRF rejection, and unauthorized conversation access.
+- Integration order for PRs #5, #6, #7, #8, #9, and #11 remains unresolved.
+- Local runtime, browser, Docker, and deployment validation remain outstanding.
+
+### Recommended next steps
+- Retrieve PR #11 directly with its exact head SHA, mergeability, reviews, and current checks.
+- Reconcile the feature branch in a clean worktree, preserving both sides and reviewing each conflict before updating the remote branch.
+- Add tests for failed-send draft preservation and stale polling after conversation switching.
+- Fix message recovery without overwriting a newer draft, and ignore/cancel polling responses after the selected conversation changes.
+- Add security/integration tests for conversation ownership, CSRF, two-account messaging, and AI history.
+- Run the feature branch's `npm run check`, `npm test`, and `npm run smoke` from its own worktree and inspect CI for the exact current PR head.
+- Document the dependency order for the feature PR stack before merging.
